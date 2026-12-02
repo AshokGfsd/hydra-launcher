@@ -23,6 +23,20 @@ async function main(){
  const url='http://127.0.0.1:'+server.address().port;await page.goto(url);await anyVisible(page,'#wsGrid .ws-app');
  assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
  assert.equal(await page.locator('select').count(),0);
+ // A malformed closing tag once moved hidden settings groups outside the drawer.
+ // Validate real parsed DOM ancestry, not merely source IDs or element visibility.
+ const layout=await page.evaluate(()=>{
+   const app=document.getElementById('app'),drawer=document.getElementById('drawer'),settings=document.getElementById('wsSettingsScroll'),vp=document.getElementById('wsViewport');
+   const r=vp.getBoundingClientRect();const buttons=[...document.querySelectorAll('#wsGrid .ws-app')];
+   return {groups:[...document.querySelectorAll('.ws-group')].map(el=>({name:el.querySelector('h3')?.textContent,inside:settings.contains(el),hidden:el.getClientRects().length===0})),drawerOwnsSettings:drawer.contains(settings),unexpectedChildren:[...app.children].filter(el=>el.classList.contains('ws-group')).map(el=>el.textContent.slice(0,80)),height:r.height,hitTests:buttons.map(el=>{const b=el.getBoundingClientRect();const x=b.left+b.width/2,y=b.top+b.height/2;const hit=document.elementFromPoint(x,y);return {id:el.dataset.appId,hit:hit?.closest('.ws-app')?.dataset.appId??null,interceptor:hit?.id||hit?.className||hit?.tagName,inside:y>=r.top&&y<=r.bottom}})};
+ });
+ assert.equal(layout.drawerOwnsSettings,true,JSON.stringify(layout));
+ assert.equal(layout.groups.length,4,JSON.stringify(layout));
+ assert(layout.groups.every(g=>g.inside&&g.hidden),JSON.stringify(layout));
+ assert.deepEqual(layout.unexpectedChildren,[],JSON.stringify(layout));
+ assert(layout.height>100,JSON.stringify(layout));
+ assert(layout.hitTests.length>0&&layout.hitTests.every(h=>h.id===h.hit&&h.inside),JSON.stringify(layout));
+ console.log('PASS: settings DOM containment, hidden panels and every visible app hit target');
  const cdp=await context.newCDPSession(page);
  async function touch(type,x,y){await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x,y,id:1}]})}
  async function swipe(){

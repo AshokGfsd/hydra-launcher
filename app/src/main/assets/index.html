@@ -47,7 +47,7 @@ html[data-theme=neural] .mic-shell{border-color:#83e8e340;box-shadow:0 0 25px #5
 <style id="workspace-v2">
 /* Workspace layout: preserve the original theme gradients and surfaces. */
 :root{--ws-icon:46px;--ws-columns:4;--ws-label:1;--ws-dock:68px}
-.app>.backdrop{display:flex;flex-direction:column;height:100%;min-height:0;padding-bottom:110px;overflow:hidden}
+.app>.backdrop{display:flex;flex-direction:column;flex:0 0 100%;height:100%;min-height:0;padding-bottom:110px;overflow:hidden}
 .app>.backdrop>.heading,.app>.backdrop>.launcher-grid,.app>.backdrop>.system{flex:none}
 .heading{position:relative}.heading .eyebrow{padding-right:46px}
 .workspace-settings{position:absolute;top:-10px;right:0;width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:#ffffff06;border:1px solid var(--line);color:var(--muted)}
@@ -160,13 +160,10 @@ html.ws-reduced .app *,html.ws-reduced .app *:before,html.ws-reduced .app *:afte
   <div class="ws-setting ws-choice-row"><span>App columns</span><div class="ws-segments" id="wsColumns" role="group" aria-label="App columns" style="--segments:3"><button type="button" class="ws-segment" data-value="3" aria-pressed="false">3 columns</button><button type="button" class="ws-segment" data-value="4" aria-pressed="false">4 columns</button><button type="button" class="ws-segment" data-value="5" aria-pressed="false">5 columns</button></div></div>
   <div class="ws-setting ws-choice-row"><span>Rows per page<small>Adapts to available screen height</small></span><div class="ws-segments" id="wsRows" role="group" aria-label="Rows per page" style="--segments:3"><button type="button" class="ws-segment" data-value="2" aria-pressed="false">2 rows</button><button type="button" class="ws-segment" data-value="3" aria-pressed="false">3 rows</button><button type="button" class="ws-segment" data-value="4" aria-pressed="false">4 rows</button></div></div>
   <div class="ws-setting ws-choice-row"><span>Icon size</span><div class="ws-segments" id="wsIconSize" role="group" aria-label="Icon size" style="--segments:3"><button type="button" class="ws-segment" data-value="38" aria-pressed="false">Compact</button><button type="button" class="ws-segment" data-value="46" aria-pressed="false">Standard</button><button type="button" class="ws-segment" data-value="54" aria-pressed="false">Large</button></div></div>
-  <div class="ws-setting ws-choice-row"><span>Show app names</span><input type="checkbox" id="wsLabels"></label>
+  <label class="ws-setting"><span>Show app names</span><input type="checkbox" id="wsLabels"></label>
   <label class="ws-setting"><span>Show workspace cards<small>Applications and recent activity</small></span><input type="checkbox" id="wsCards"></label></section>
   <section class="ws-group"><h3>Home screen</h3><p>Hold and drag an app to reorder it or drop it onto a shortcut. Hold and release without moving to open app options.</p>
-  <label class="ws-setting"><span>Home app selection</span><div class="ws-segments" id="wsSource" role="group" aria-label="Show app names
-  Show workspace cards
-  Home screenHold and drag an app to reorder it or drop it onto a shortcut. Hold and release without moving to open app options.
-  Home app selection" style="--segments:2"><button type="button" class="ws-segment" data-value="all" aria-pressed="false">All apps</button><button type="button" class="ws-segment" data-value="favorites" aria-pressed="false">Favorites only</button></div></div>
+  <div class="ws-setting ws-choice-row"><span>Home app selection</span><div class="ws-segments" id="wsSource" role="group" aria-label="Home app selection" style="--segments:2"><button type="button" class="ws-segment" data-value="all" aria-pressed="false">All apps</button><button type="button" class="ws-segment" data-value="favorites" aria-pressed="false">Favorites only</button></div></div>
   <label class="ws-setting"><span>Show bottom shortcuts</span><input type="checkbox" id="wsDockVisible"></label>
   <button class="ws-action" id="wsPickLeft">Left shortcut<small id="wsLeftLabel">Not assigned</small></button><button class="ws-action" id="wsPickRight">Right shortcut<small id="wsRightLabel">Not assigned</small></button>
   <button class="ws-action" id="wsManage">Manage apps and favorites</button>
