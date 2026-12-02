@@ -132,6 +132,32 @@ class MainActivity : Activity() {
             window.statusBarColor=colors[0]; window.navigationBarColor=colors[1]
             rootView?.setBackgroundColor(colors[1])
         }
+        @JavascriptInterface fun openSystemAssistant() = runOnUiThread {
+            try {
+                // Use only a public activity intent; never call hidden system launchAssist APIs.
+                val selected = Settings.Secure.getString(contentResolver, "assistant")
+                val component = selected?.let { ComponentName.unflattenFromString(it) }
+                val intent = Intent(Intent.ACTION_ASSIST)
+                if (component == null || component.packageName == packageName) {
+                    js("window.hydraSystemAssistantUnavailable?.()")
+                    return@runOnUiThread
+                }
+                intent.setPackage(component.packageName)
+                val resolved = intent.resolveActivity(packageManager)
+                if (resolved == null || resolved.packageName != component.packageName) {
+                    js("window.hydraSystemAssistantUnavailable?.()")
+                    return@runOnUiThread
+                }
+                startActivity(intent)
+            } catch (e: Exception) { js("window.hydraSystemAssistantUnavailable?.()") }
+        }
+        @JavascriptInterface fun systemAssistantSettings() = runOnUiThread {
+            try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+            catch (e: Exception) {
+                try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                catch (ignored: Exception) { js("window.hydraNotice('Open Android Settings > Default apps > Digital assistant')") }
+            }
+        }
         @JavascriptInterface fun defaultHome() = runOnUiThread { chooseHome() }
         @JavascriptInterface fun isDefaultHome(): Boolean = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)?.activityInfo?.packageName == packageName
         @JavascriptInterface fun cancel() = runOnUiThread { tts?.stop() }

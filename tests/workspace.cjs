@@ -18,7 +18,7 @@ async function main(){
  const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  try {
  const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true,reducedMotion:'no-preference'});
- await context.addInitScript(({apps,history})=>{let recent=history.slice();window.__launches=[];window.__touchTrace=[];for(const type of ['touchstart','touchmove','touchend','touchcancel','pointerdown','pointermove','pointercancel','lostpointercapture'])window.addEventListener(type,e=>{if(window.__touchTrace.length<150)window.__touchTrace.push({type,target:e.target?.id||e.target?.className?.toString(),x:e.clientX??e.changedTouches?.[0]?.clientX,y:e.clientY??e.changedTouches?.[0]?.clientY})},true);window.HydraNative={loadApps:()=>setTimeout(()=>window.hydraApps(apps),10),recent:()=>JSON.stringify(recent),clearRecent:()=>{recent=[];window.hydraRecentCleared()},launchApp:id=>window.__launches.push(id),defaultHome:()=>{},isDefaultHome:()=>true,cancel:()=>{},listen:()=>{},command:()=>{},setTheme:()=>{},appInfo:()=>{}}},{apps,history});
+ await context.addInitScript(({apps,history})=>{let recent=history.slice();window.__launches=[];window.__systemAssistantCalls=0;window.__touchTrace=[];for(const type of ['touchstart','touchmove','touchend','touchcancel','pointerdown','pointermove','pointercancel','lostpointercapture'])window.addEventListener(type,e=>{if(window.__touchTrace.length<150)window.__touchTrace.push({type,target:e.target?.id||e.target?.className?.toString(),x:e.clientX??e.changedTouches?.[0]?.clientX,y:e.clientY??e.changedTouches?.[0]?.clientY})},true);window.HydraNative={loadApps:()=>setTimeout(()=>window.hydraApps(apps),10),recent:()=>JSON.stringify(recent),clearRecent:()=>{recent=[];window.hydraRecentCleared()},launchApp:id=>window.__launches.push(id),defaultHome:()=>{},isDefaultHome:()=>true,cancel:()=>{},listen:()=>{},command:()=>{},setTheme:()=>{},appInfo:()=>{},openSystemAssistant:()=>{window.__systemAssistantCalls++},systemAssistantSettings:()=>{}}},{apps,history});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  const url='http://127.0.0.1:'+server.address().port;await page.goto(url);await anyVisible(page,'#wsGrid .ws-app');
  assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
@@ -68,12 +68,32 @@ async function main(){
  const b=await boxCenter(page.locator('#wsGrid .ws-app').first());await touch('touchStart',b.x,b.y);await page.waitForTimeout(440);await touch('touchCancel');await noGhost(page);
  await page.locator('#workspaceSettings').tap();await visible(page,'#wsSettingsScroll');
  await page.locator('#wsColumns [data-value="5"]').tap();await page.locator('#wsIconSize [data-value="38"]').tap();await page.locator('#wsSettingsScroll [data-theme="red"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'red');
- await page.locator('#drawerClose').tap();await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
+ await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
  await page.locator('#recentTile').tap();await anyVisible(page,'.ws-recent-name');assert.equal(await page.locator('.ws-recent-name').count(),2);assert.equal(await page.locator('.ws-recent-count').first().textContent(),'2×');
  await page.locator('#appSearch').fill('App 01');assert.equal(await page.locator('.ws-recent-name').count(),1);
- await page.locator('#appSearch').fill('');await page.locator('#wsClearRecent').tap();await page.locator('#wsMenuCard button').filter({hasText:'Clear history'}).tap();await visible(page,'.ws-recent-empty');await page.locator('#drawerClose').tap();
+ await page.locator('#appSearch').fill('');await page.locator('#wsClearRecent').tap();await page.locator('#wsMenuCard button').filter({hasText:'Clear history'}).tap();await visible(page,'.ws-recent-empty');await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});
  await page.locator('#launch').tap();await visible(page,'#sheet');await page.locator('#sheet [data-theme="neural"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'neural');await page.locator('#close').tap();
  await page.waitForTimeout(300);
+ // Every transition choice must be selectable, persistent, and move to the next page.
+ await page.locator('#workspaceSettings').tap();
+ await page.locator('#wsSpeed [data-value="fast"]').tap();
+ for(const style of ['fade','zoom','depth','slide']){
+   await page.locator('#wsTransition [data-value="'+style+'"]').tap();
+   assert.equal(await page.locator('html').getAttribute('data-ws-transition'),style);
+ }
+ await page.locator('#wsAssistant [data-value="system"]').tap();
+ await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});
+ await page.locator('#launch').tap();assert.equal(await page.evaluate(()=>window.__systemAssistantCalls),1);assert.equal(await page.locator('#app').evaluate(el=>el.classList.contains('open')),false);
+ // Downward gesture at the top of the drawer should close it, not launch an app.
+ await page.locator('#appsTile').tap();await page.waitForTimeout(200);
+ const header=await boxCenter(page.locator('.drawer-head'));await touch('touchStart',header.x,header.y);
+ for(let i=1;i<=7;i++)await touch('touchMove',header.x,header.y+i*16);
+ await touch('touchEnd');await page.locator('#drawer').waitFor({state:'hidden'});
+ await page.locator('#workspaceSettings').tap();await page.locator('#wsAssistant [data-value="hydra"]').tap();await page.locator('#wsTransition [data-value="fade"]').tap();await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});
+ await page.locator('#wsNext').tap();await page.waitForTimeout(240);assert.match(await page.locator('#wsDots [aria-current=true]').getAttribute('aria-label'),/App page 2 /);
+ await page.locator('#wsPrev').tap();await page.waitForTimeout(240);await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-ws-transition'),'fade');
+ await page.locator('#launch').tap();await visible(page,'#sheet');await page.locator('#close').tap();
+ await page.waitForTimeout(250);
  for(const size of [{width:390,height:844},{width:360,height:640},{width:320,height:600}]){
   await page.setViewportSize(size);await page.waitForTimeout(120);const bounds=await page.evaluate(()=>{const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,center:b.top+b.height/2}};return {prev:r('wsPrev'),next:r('wsNext'),dock:r('wsDock'),grid:r('wsViewport'),width:innerWidth,height:innerHeight}});assert(Math.abs(bounds.prev.center-bounds.next.center)<1,'arrows not aligned');assert(bounds.prev.left>=0&&bounds.next.right<=size.width+1,'pagination clipped');assert(bounds.grid.bottom<=bounds.dock.top+1,'apps overlap dock');assert(bounds.dock.bottom<=size.height+1,'dock outside viewport');}
  await noGhost(page);assert.deepEqual(errors,[]);console.log('PASS: touch swipe, drag refresh, reorder, pin, touch cancellation, custom settings, persistence, recent dedupe/search/clear, assistant, and responsive bounds');
