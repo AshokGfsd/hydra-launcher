@@ -1,0 +1,55 @@
+
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const html=fs.readFileSync('app/src/main/assets/index.html','utf8');
+const now=Date.now();
+const icon='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR6UAAAAASUVORK5CYII=';
+const apps=Array.from({length:62},(_,i)=>({id:'app-'+String(i).padStart(2,'0'),name:'App '+String(i).padStart(2,'0'),icon}));
+const history=[{id:'app-00',name:'App 00',time:now-1000},{id:'app-00',name:'App 00',time:now-5000},{id:'app-01',name:'App 01',time:now-86400000}];
+const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html)});
+async function visible(page,sel){await page.locator(sel).waitFor({state:'visible'});}
+async function boxCenter(locator){const b=await locator.boundingBox();assert(b,'Missing bounding box');return {x:b.x+b.width/2,y:b.y+b.height/2}}
+async function noGhost(page){assert.equal(await page.locator('.ws-ghost,.drag-over,.ws-dragging').count(),0,'stuck drag state')}
+async function main(){
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ try {
+ const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ await context.addInitScript(({apps,history})=>{let recent=history.slice();window.__launches=[];window.HydraNative={loadApps:()=>setTimeout(()=>window.hydraApps(apps),10),recent:()=>JSON.stringify(recent),clearRecent:()=>{recent=[];window.hydraRecentCleared()},launchApp:id=>window.__launches.push(id),defaultHome:()=>{},isDefaultHome:()=>true,cancel:()=>{},listen:()=>{},command:()=>{},setTheme:()=>{},appInfo:()=>{}}},{apps,history});
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const url='http://127.0.0.1:'+server.address().port;await page.goto(url);await visible(page,'#wsGrid .ws-app');
+ assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
+ assert.equal(await page.locator('select').count(),0);
+ const cdp=await context.newCDPSession(page);
+ async function touch(type,x,y){await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x,y,id:1}]})}
+ async function swipe(){const a=await boxCenter(page.locator('#wsGrid .ws-app').nth(2));await touch('touchStart',a.x,a.y);for(let i=1;i<=8;i++){await touch('touchMove',a.x-i*14,a.y);await page.waitForTimeout(12)}assert.match(await page.locator('#wsGrid').evaluate(el=>el.style.transform),/translate3d\(-/);await touch('touchEnd');await page.waitForTimeout(340)}
+ await swipe();assert.equal(await page.locator('#wsDots [aria-current=true]').getAttribute('aria-label').then(s=>s.split(' ')[2]),'2');
+ await page.locator('#wsPrev').tap();await page.waitForTimeout(340);
+ assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
+ const first=await boxCenter(page.locator('#wsGrid .ws-app').first()),second=await boxCenter(page.locator('#wsGrid .ws-app').nth(1));
+ await touch('touchStart',first.x,first.y);await page.waitForTimeout(440);assert.equal(await page.locator('.ws-ghost').count(),1);
+ // Refresh the app list while a finger is held; release must always clear the overlay.
+ await page.evaluate(()=>window.HydraNative.loadApps());await page.waitForTimeout(30);
+ await touch('touchMove',second.x,second.y);await touch('touchEnd');await page.waitForTimeout(100);await noGhost(page);
+ assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-01');
+ const a=await boxCenter(page.locator('#wsGrid .ws-app').first()),left=await boxCenter(page.locator('#wsLeft'));
+ await touch('touchStart',a.x,a.y);await page.waitForTimeout(440);await touch('touchMove',left.x,left.y);await touch('touchEnd');await page.waitForTimeout(100);await noGhost(page);
+ assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
+ const b=await boxCenter(page.locator('#wsGrid .ws-app').first());await touch('touchStart',b.x,b.y);await page.waitForTimeout(440);await touch('touchCancel');await noGhost(page);
+ await page.locator('#workspaceSettings').tap();await visible(page,'#wsSettingsScroll');
+ await page.locator('#wsColumns [data-value="5"]').tap();await page.locator('#wsIconSize [data-value="38"]').tap();await page.locator('#wsSettingsScroll [data-theme="red"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'red');
+ await page.locator('#drawerClose').tap();await page.reload();await visible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
+ await page.locator('#recentTile').tap();await visible(page,'.ws-recent-name');assert.equal(await page.locator('.ws-recent-name').count(),2);assert.equal(await page.locator('.ws-recent-count').first().textContent(),'2×');
+ await page.locator('#appSearch').fill('App 01');assert.equal(await page.locator('.ws-recent-name').count(),1);
+ await page.locator('#appSearch').fill('');await page.locator('#wsClearRecent').tap();await page.locator('#wsMenuCard button').filter({hasText:'Clear history'}).tap();await visible(page,'.ws-recent-empty');await page.locator('#drawerClose').tap();
+ await page.locator('#launch').tap();await visible(page,'#sheet');await page.locator('#sheet [data-theme="neural"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'neural');await page.locator('#close').tap();
+ await page.waitForTimeout(300);
+ for(const size of [{width:390,height:844},{width:360,height:640},{width:320,height:600}]){
+  await page.setViewportSize(size);await page.waitForTimeout(120);const bounds=await page.evaluate(()=>{const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,center:b.top+b.height/2}};return {prev:r('wsPrev'),next:r('wsNext'),dock:r('wsDock'),grid:r('wsViewport'),width:innerWidth,height:innerHeight}});assert(Math.abs(bounds.prev.center-bounds.next.center)<1,'arrows not aligned');assert(bounds.prev.left>=0&&bounds.next.right<=size.width+1,'pagination clipped');assert(bounds.grid.bottom<=bounds.dock.top+1,'apps overlap dock');assert(bounds.dock.bottom<=size.height+1,'dock outside viewport');}
+ await noGhost(page);assert.deepEqual(errors,[]);console.log('PASS: touch swipe, drag refresh, reorder, pin, touch cancellation, custom settings, persistence, recent dedupe/search/clear, assistant, and responsive bounds');
+ await context.close();
+ }finally{await browser.close();server.close()}
+}
+main().catch(e=>{console.error(e);server.close();process.exitCode=1});

@@ -26,6 +26,12 @@ jobs:
           fi
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/aapt2"
+      - name: Install browser regression test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install chromium
+      - name: Workspace mobile interaction regression
+        run: node tests/workspace.cjs
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var ttsReady = false
     private val assetUrl = "file:///android_asset/index.html"
     private val voiceRequest = 12
+    private var rootView: FrameLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +63,8 @@ class MainActivity : Activity() {
             }
         }
         val root = FrameLayout(this)
+        rootView = root
+        root.setBackgroundColor(Color.rgb(10,16,24))
         root.addView(web, FrameLayout.LayoutParams(-1,-1))
         root.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -111,6 +114,24 @@ class MainActivity : Activity() {
         @JavascriptInterface fun loadApps() = runOnUiThread { listApps() }
         @JavascriptInterface fun launchApp(id:String) = runOnUiThread { if(!launch(id)) js("window.hydraNotice('App could not be opened')") }
         @JavascriptInterface fun recent(): String = prefs.getString("recent","[]") ?: "[]"
+        @JavascriptInterface fun clearRecent() = runOnUiThread { prefs.edit().remove("recent").apply(); js("window.hydraRecentCleared?.()") }
+        @JavascriptInterface fun appInfo(id:String) = runOnUiThread {
+            try {
+                val component=ComponentName.unflattenFromString(id) ?: error("Invalid component")
+                if(apps().none { it.componentName == component }) error("App unavailable")
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package",component.packageName,null)))
+            } catch(e:Exception) { js("window.hydraNotice('App info unavailable')") }
+        }
+        @JavascriptInterface fun setTheme(key:String) = runOnUiThread {
+            val colors=when(key) {
+                "neural" -> intArrayOf(Color.rgb(21,49,60),Color.rgb(10,16,24))
+                "blue" -> intArrayOf(Color.rgb(37,53,73),Color.rgb(9,12,16))
+                "red" -> intArrayOf(Color.rgb(56,26,37),Color.rgb(16,9,13))
+                else -> return@runOnUiThread
+            }
+            window.statusBarColor=colors[0]; window.navigationBarColor=colors[1]
+            rootView?.setBackgroundColor(colors[1])
+        }
         @JavascriptInterface fun defaultHome() = runOnUiThread { chooseHome() }
         @JavascriptInterface fun isDefaultHome(): Boolean = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)?.activityInfo?.packageName == packageName
         @JavascriptInterface fun cancel() = runOnUiThread { tts?.stop() }
@@ -138,7 +159,7 @@ class MainActivity : Activity() {
     }
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); js("window.hydraGoHome?.()") }
     override fun onResume() { super.onResume(); if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.()") } }
-    override fun onPause() { if(::web.isInitialized) web.onPause(); super.onPause() }
+    override fun onPause() { if(::web.isInitialized) { js("window.hydraCancelGestures?.()"); web.onPause() }; super.onPause() }
     @Deprecated("Legacy back handling for local UI") override fun onBackPressed() { js("window.hydraBack?.()") }
     override fun onDestroy() { ready=false; worker.shutdownNow(); tts?.stop(); tts?.shutdown(); web.removeJavascriptInterface("HydraNative"); web.destroy(); super.onDestroy() }
 }
