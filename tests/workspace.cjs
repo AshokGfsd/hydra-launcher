@@ -17,18 +17,31 @@ async function main(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  try {
- const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
- await context.addInitScript(({apps,history})=>{let recent=history.slice();window.__launches=[];window.HydraNative={loadApps:()=>setTimeout(()=>window.hydraApps(apps),10),recent:()=>JSON.stringify(recent),clearRecent:()=>{recent=[];window.hydraRecentCleared()},launchApp:id=>window.__launches.push(id),defaultHome:()=>{},isDefaultHome:()=>true,cancel:()=>{},listen:()=>{},command:()=>{},setTheme:()=>{},appInfo:()=>{}}},{apps,history});
+ const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true,reducedMotion:'no-preference'});
+ await context.addInitScript(({apps,history})=>{let recent=history.slice();window.__launches=[];window.__touchTrace=[];for(const type of ['touchstart','touchmove','touchend','touchcancel','pointerdown','pointermove','pointercancel','lostpointercapture'])window.addEventListener(type,e=>{if(window.__touchTrace.length<150)window.__touchTrace.push({type,target:e.target?.id||e.target?.className?.toString(),x:e.clientX??e.changedTouches?.[0]?.clientX,y:e.clientY??e.changedTouches?.[0]?.clientY})},true);window.HydraNative={loadApps:()=>setTimeout(()=>window.hydraApps(apps),10),recent:()=>JSON.stringify(recent),clearRecent:()=>{recent=[];window.hydraRecentCleared()},launchApp:id=>window.__launches.push(id),defaultHome:()=>{},isDefaultHome:()=>true,cancel:()=>{},listen:()=>{},command:()=>{},setTheme:()=>{},appInfo:()=>{}}},{apps,history});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  const url='http://127.0.0.1:'+server.address().port;await page.goto(url);await anyVisible(page,'#wsGrid .ws-app');
  assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
  assert.equal(await page.locator('select').count(),0);
  const cdp=await context.newCDPSession(page);
  async function touch(type,x,y){await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x,y,id:1}]})}
- async function swipe(){const a=await boxCenter(page.locator('#wsGrid .ws-app').nth(2));await touch('touchStart',a.x,a.y);for(let i=1;i<=8;i++){await touch('touchMove',a.x-i*14,a.y);await page.waitForTimeout(12)}assert.match(await page.locator('#wsGrid').evaluate(el=>el.style.transform),/translate3d\(-/);await touch('touchEnd');await page.waitForTimeout(340)}
+ async function swipe(){
+  const item=page.locator('#wsGrid .ws-app').nth(2);
+  await item.waitFor({state:'visible'});await page.waitForTimeout(150);
+  const a=await boxCenter(item);
+  const initial=await page.evaluate(({x,y})=>({hit:document.elementFromPoint(x,y)?.closest('.ws-app')?.dataset.appId??null,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,prefs:localStorage.getItem('hydra-workspace-v2'),viewport:[innerWidth,innerHeight]}),a);
+  assert.equal(initial.hit,await item.getAttribute('data-app-id'),'Swipe starts on the intended app: '+JSON.stringify(initial));
+  await touch('touchStart',a.x,a.y);
+  for(let i=1;i<=8;i++){await touch('touchMove',a.x-i*14,a.y);await page.waitForTimeout(15)}
+  try{await page.waitForFunction(()=>/^translate3d\(-/.test(document.getElementById('wsGrid').style.transform),null,{timeout:1500})}
+  catch(e){const state=await page.evaluate(()=>({trace:window.__touchTrace,transform:document.getElementById('wsGrid').style.transform,preview:!!document.querySelector('.ws-preview'),root:document.documentElement.className}));throw new Error('Finger-following swipe did not animate: '+JSON.stringify({initial,state}),{cause:e})}
+  assert.equal(await page.locator('.ws-preview').count(),1,'Adjacent page must be visible during swipe');
+  await touch('touchEnd');await page.waitForTimeout(340);
+ }
  await swipe();assert.equal(await page.locator('#wsDots [aria-current=true]').getAttribute('aria-label').then(s=>s.split(' ')[2]),'2');
  await page.locator('#wsPrev').tap();await page.waitForTimeout(340);
  assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
+ const tapPoint=await boxCenter(page.locator('#wsGrid .ws-app').first());await touch('touchStart',tapPoint.x,tapPoint.y);await touch('touchEnd');await page.waitForTimeout(100);assert.deepEqual(await page.evaluate(()=>window.__launches),['app-00'],'App tap should launch once');
  const first=await boxCenter(page.locator('#wsGrid .ws-app').first()),second=await boxCenter(page.locator('#wsGrid .ws-app').nth(1));
  await touch('touchStart',first.x,first.y);await page.waitForTimeout(440);assert.equal(await page.locator('.ws-ghost').count(),1);
  // Refresh the app list while a finger is held; release must always clear the overlay.
