@@ -1,27 +1,33 @@
-# HYDRA Launcher — 0.1.0 starter
+# HYDRA Launcher — 0.2.0
 
-Premium Android Home launcher using the existing Core Studio local HTML/CSS/Canvas/WebGL UI with a Kotlin bridge. Neural (teal) is the default. Azure and Crimson change the theme. No Developer Options, root or ADB needed for ordinary installation and operation.
+A premium, local-first Android launcher with the original Neural, Azure and Crimson gradients and the existing three-core HYDRA assistant.
 
-## Build
+## Install and build
 
-- Create a GitHub repository named `hydra-launcher` and upload the contents of this folder, including `.github/workflows/android.yml`, to its root.
-- Open Actions > Android debug APK > Run workflow (or push to trigger the build). Download the APK artifact if the workflow succeeds; extract the ZIP and install the APK using Android's normal sideload authorization.
-- Open HYDRA Launcher and select Set as default home. You can return to your old launcher under Settings > Apps > Default apps > Home app.
-- Local build with JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug :app:lintDebug`. This starter does not include a Gradle wrapper binary.
+Open the latest successful Android debug APK workflow in GitHub Actions, download the APK artifact, extract it, and install with Android's normal sideload authorization. Select HYDRA as the default Home app in Launcher Settings. Developer Options, ADB and root are not required. To switch back, use Android Settings > Apps > Default apps > Home app.
 
-## Scope
+Local build: JDK 17, Android SDK 35, Gradle 8.9; run `gradle :app:assembleDebug :app:lintDebug`.
 
-- Actual Home intent registration and user-authorized default home role request.
-- Installed launchable apps for the current Android user using LauncherApps, with icon rendering and search; explicit app launch. No work-profile/private-space support yet.
-- Recent activity is the last 20 app launches requested through HYDRA, not the system-wide task switcher.
-- Ask HYDRA opens the existing three-core popover. Theme preference is stored in WebView local storage.
-- Android speech recognition activity where available, and native TextToSpeech if initialized. This is tap-to-talk with system recognition UI, not continuous listening. Native command router supports exact installed app names (e.g. Open YouTube), time and theme commands. Unknown commands get an explicit local-mode response.
-- No external web content inside the privileged WebView. Network loads disabled. App actions resolve only against installed launchable activities. No simulated numerical system metrics in the HUD.
+## Workspace 0.2
 
-## Verification and limitations
+- Finger-following app-page slide with adjacent-page preview, snap and edge resistance.
+- Long-press drag reorder, cross-page reorder in Edit mode, and two configurable dock shortcuts.
+- Gesture cancellation on release, cancellation, focus/visibility changes, Android pause and Home navigation; app-list refreshes cannot replace an active drag source.
+- Theme-matched segmented controls and switches, no native select popup; configurable grid, icon size, labels, cards, favorites, dock, swipe motion and haptics.
+- Recent activity grouped by date with app icons, most recent launch time, repeated-launch count, search, empty state and confirmed clear history.
+- Local preferences survive WebView reloads; existing workspace keys are preserved.
+- Actual installed launchable apps for the current Android user via LauncherApps. Recent activity records launches requested through HYDRA (last 20 records), not system-wide usage.
+- Ask HYDRA reuses the local three-theme popover, native speech recognition activity, native TTS and supported local commands. The separate HYDRA AI backend is not connected yet.
 
-Browser HTML JavaScript syntax check and Chromium interaction tests passed for home, applications/recent panels, three theme changes, and simulated native bridge callback paths. Browser navigation was restricted, so tests loaded the HTML directly; persistence across Android restarts was not tested. WebGL performance on real devices was not tested. No Android SDK/Gradle was available in this environment; Kotlin/Android compilation, lint, Home role selection, real device launches, insets, microphone and TTS still need validation via CI and physical devices. The GitHub Actions workflow is provided, not executed. No APK or published release yet.
+## Quality gate
 
-## Next milestone
+GitHub Actions runs the mobile Chromium regression suite before Android APK compilation and lint. The browser test uses a mock Android bridge and checks swipe, drag/reorder, refresh during drag, shortcut assignment, gesture cancellation, custom settings, persistence, recent activity and responsive bounds.
 
-Audit the existing HYDRA assistant repository and connect the shared native service/orchestrator with authenticated, encrypted transport. Current project is a separate local-first starter; it does not yet launch an independently installed HYDRA assistant app or connect to the existing Ollama server. Replace local commands with validated shared actions, add real audio-level animation, then add favorites, widgets, gestures, settings, work profiles, accessibility with explicit consent, and instrumented tests.
+To run the browser test locally:
+```sh
+npm install --no-save --package-lock=false playwright@1.51.1
+npx playwright install chromium
+node tests/workspace.cjs
+```
+
+See the current Actions run for verified results. Browser tests do not substitute for physical Android device testing, real microphone/TTS testing or device-specific WebView and gesture validation. No remote backend integration or work-profile support is claimed.
