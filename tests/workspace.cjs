@@ -10,6 +10,7 @@ const apps=Array.from({length:62},(_,i)=>({id:'app-'+String(i).padStart(2,'0'),n
 const history=[{id:'app-00',name:'App 00',time:now-1000},{id:'app-00',name:'App 00',time:now-5000},{id:'app-01',name:'App 01',time:now-86400000}];
 const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html)});
 async function visible(page,sel){await page.locator(sel).waitFor({state:'visible'});}
+async function anyVisible(page,sel){await page.locator(sel).first().waitFor({state:'visible'});}
 async function boxCenter(locator){const b=await locator.boundingBox();assert(b,'Missing bounding box');return {x:b.x+b.width/2,y:b.y+b.height/2}}
 async function noGhost(page){assert.equal(await page.locator('.ws-ghost,.drag-over,.ws-dragging').count(),0,'stuck drag state')}
 async function main(){
@@ -19,7 +20,7 @@ async function main(){
  const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
  await context.addInitScript(({apps,history})=>{let recent=history.slice();window.__launches=[];window.HydraNative={loadApps:()=>setTimeout(()=>window.hydraApps(apps),10),recent:()=>JSON.stringify(recent),clearRecent:()=>{recent=[];window.hydraRecentCleared()},launchApp:id=>window.__launches.push(id),defaultHome:()=>{},isDefaultHome:()=>true,cancel:()=>{},listen:()=>{},command:()=>{},setTheme:()=>{},appInfo:()=>{}}},{apps,history});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
- const url='http://127.0.0.1:'+server.address().port;await page.goto(url);await visible(page,'#wsGrid .ws-app');
+ const url='http://127.0.0.1:'+server.address().port;await page.goto(url);await anyVisible(page,'#wsGrid .ws-app');
  assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
  assert.equal(await page.locator('select').count(),0);
  const cdp=await context.newCDPSession(page);
@@ -40,8 +41,8 @@ async function main(){
  const b=await boxCenter(page.locator('#wsGrid .ws-app').first());await touch('touchStart',b.x,b.y);await page.waitForTimeout(440);await touch('touchCancel');await noGhost(page);
  await page.locator('#workspaceSettings').tap();await visible(page,'#wsSettingsScroll');
  await page.locator('#wsColumns [data-value="5"]').tap();await page.locator('#wsIconSize [data-value="38"]').tap();await page.locator('#wsSettingsScroll [data-theme="red"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'red');
- await page.locator('#drawerClose').tap();await page.reload();await visible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
- await page.locator('#recentTile').tap();await visible(page,'.ws-recent-name');assert.equal(await page.locator('.ws-recent-name').count(),2);assert.equal(await page.locator('.ws-recent-count').first().textContent(),'2×');
+ await page.locator('#drawerClose').tap();await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
+ await page.locator('#recentTile').tap();await anyVisible(page,'.ws-recent-name');assert.equal(await page.locator('.ws-recent-name').count(),2);assert.equal(await page.locator('.ws-recent-count').first().textContent(),'2×');
  await page.locator('#appSearch').fill('App 01');assert.equal(await page.locator('.ws-recent-name').count(),1);
  await page.locator('#appSearch').fill('');await page.locator('#wsClearRecent').tap();await page.locator('#wsMenuCard button').filter({hasText:'Clear history'}).tap();await visible(page,'.ws-recent-empty');await page.locator('#drawerClose').tap();
  await page.locator('#launch').tap();await visible(page,'#sheet');await page.locator('#sheet [data-theme="neural"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'neural');await page.locator('#close').tap();
