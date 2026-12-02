@@ -31,7 +31,9 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install chromium
       - name: Workspace mobile interaction regression
-        run: node tests/workspace.cjs
+        run: |
+          node --check tests/workspace.cjs
+          node tests/workspace.cjs
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -40,3 +42,4 @@ jobs:
         with:
           name: hydra-launcher-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
