@@ -120,6 +120,15 @@ async function main(){
  await page.locator('#wsDots .ws-dot').nth(1).tap();await page.waitForTimeout(500);
  assert.equal(await page.locator('#wsGrid .desktop-widget').count(),1);
  assert.equal(await page.locator('#wsGrid .ws-app').count(),0);
+ const clock=await boxCenter(page.locator('#desktopClock'));await touch('touchStart',clock.x,clock.y);await page.waitForTimeout(450);await touch('touchEnd');await visible(page,'#deskEditBar');
+ const widget=page.locator('#wsGrid .desktop-widget');const before=await widget.evaluate(el=>({col:el.style.gridColumn,row:el.style.gridRow}));
+ const moveHandle=await boxCenter(page.getByRole('button',{name:'Move Test widget',exact:true}));const step=await page.locator('#wsGrid').evaluate(el=>parseFloat(getComputedStyle(el).gridTemplateRows)+parseFloat(getComputedStyle(el).rowGap));
+ await page.mouse.move(moveHandle.x,moveHandle.y);await page.mouse.down();await page.mouse.move(moveHandle.x,moveHandle.y+step,{steps:6});await page.mouse.up();
+ assert.notEqual(await widget.evaluate(el=>el.style.gridRow),before.row,'Widget moves into another cell');
+ const resize=await boxCenter(page.getByRole('button',{name:'Resize Test widget',exact:true}));const beforeSize=await widget.evaluate(el=>el.style.gridRow);
+ await page.mouse.move(resize.x,resize.y);await page.mouse.down();await page.mouse.move(resize.x,resize.y+step,{steps:6});await page.mouse.up();
+ assert.notEqual(await widget.evaluate(el=>el.style.gridRow),beforeSize,'Widget resizes by one row');
+ const after=await widget.evaluate(el=>({col:el.style.gridColumn,row:el.style.gridRow}));await page.locator('#deskDone').tap();await page.reload();await anyVisible(page,'#wsGrid .ws-app');await page.locator('#wsDots .ws-dot').nth(1).tap();await page.waitForTimeout(500);assert.deepEqual(await widget.evaluate(el=>({col:el.style.gridColumn,row:el.style.gridRow})),after);
  assert.deepEqual(errors,[]);console.log('PASS: touch swipe, drag refresh, reorder, pin, touch cancellation, custom settings, persistence, recent dedupe/search/clear, assistant, and responsive bounds');
  await context.close();
  }finally{await browser.close();server.close()}

@@ -42,41 +42,92 @@ class MainActivity : Activity() {
     private var rootView: FrameLayout? = null
     private val desktopHost by lazy { android.appwidget.AppWidgetHost(this,404) }
     private val desktopManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
-    private val desktopViews=mutableMapOf<Int,android.appwidget.AppWidgetHostView>()
+    private val desktopViews=mutableMapOf<Int,DesktopWidgetFrame>()
     private val desktopSizes=mutableMapOf<Int,Pair<Int,Int>>()
     private val desktopWidgetRequest=61
     private var desktopActive=false
     private var pendingDesktopWidget=0
-    private fun hideDesktopWidgets() { desktopViews.values.forEach { it.visibility=android.view.View.GONE } }
+    private inner class DesktopWidgetFrame(val widgetId:Int,val widget:android.appwidget.AppWidgetHostView):FrameLayout(this@MainActivity) {
+        var editMode=false
+        private var downX=0f
+        private var downY=0f
+        private var fired=false
+        private var downEvent:android.view.MotionEvent?=null
+        private val hold=Runnable {
+            val ev=downEvent ?: return@Runnable
+            if(editMode||visibility!=android.view.View.VISIBLE)return@Runnable
+            fired=true
+            val cancel=android.view.MotionEvent.obtain(ev);cancel.action=android.view.MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel);cancel.recycle()
+            js("window.hydraWidgetEdit?.("+widgetId+")")
+        }
+        init { addView(widget,LayoutParams(-1,-1));isClickable=true }
+        fun cancelHold(){removeCallbacks(hold);downEvent?.recycle();downEvent=null}
+        override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean {
+            if(editMode){cancelHold();return false}
+            when(event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {cancelHold();fired=false;downX=event.x;downY=event.y;downEvent=android.view.MotionEvent.obtain(event);postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout().toLong())}
+                android.view.MotionEvent.ACTION_MOVE -> if(kotlin.math.abs(event.x-downX)>android.view.ViewConfiguration.get(context).scaledTouchSlop||kotlin.math.abs(event.y-downY)>android.view.ViewConfiguration.get(context).scaledTouchSlop)cancelHold()
+                android.view.MotionEvent.ACTION_POINTER_DOWN -> cancelHold()
+                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL -> {cancelHold();if(fired){fired=false;return true}}
+            }
+            if(fired)return true
+            return super.dispatchTouchEvent(event)
+        }
+        override fun onDetachedFromWindow(){cancelHold();super.onDetachedFromWindow()}
+    }
+    private fun hideDesktopWidgets() { desktopViews.values.forEach { it.cancelHold();it.visibility=android.view.View.GONE } }
     private fun widgetInfo(id:Int):JSONObject? {
         val known=getSharedPreferences("hydra-native-widgets",MODE_PRIVATE).getString("ids","").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
         if(id !in known)return null
         val info=desktopManager.getAppWidgetInfo(id) ?: return null
         val density=resources.displayMetrics.density
-        return JSONObject().put("id",id).put("name",info.loadLabel(packageManager)).put("width",(info.minWidth/density).toInt().coerceAtLeast(1)).put("height",(info.minHeight/density).toInt().coerceAtLeast(1))
+        fun dpValue(px:Int)=kotlin.math.ceil(px/density.toDouble()).toInt().coerceAtLeast(0)
+        val rx=info.resizeMode and android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
+        val ry=info.resizeMode and android.appwidget.AppWidgetProviderInfo.RESIZE_VERTICAL != 0
+        return JSONObject().put("id",id).put("name",info.loadLabel(packageManager)).put("width",dpValue(info.minWidth).coerceAtLeast(1)).put("height",dpValue(info.minHeight).coerceAtLeast(1))
+            .put("resizeX",rx).put("resizeY",ry).put("minW",dpValue(if(rx&&info.minResizeWidth>0)minOf(info.minWidth,info.minResizeWidth) else info.minWidth)).put("minH",dpValue(if(ry&&info.minResizeHeight>0)minOf(info.minHeight,info.minResizeHeight) else info.minHeight))
+            .put("maxW",if(Build.VERSION.SDK_INT>=31)dpValue(info.maxResizeWidth) else 0).put("maxH",if(Build.VERSION.SDK_INT>=31)dpValue(info.maxResizeHeight) else 0)
+            .put("targetW",if(Build.VERSION.SDK_INT>=31)info.targetCellWidth else 0).put("targetH",if(Build.VERSION.SDK_INT>=31)info.targetCellHeight else 0)
     }
     private fun sendPendingWidget() { if(ready && pendingDesktopWidget>0) { val id=pendingDesktopWidget;pendingDesktopWidget=0;widgetInfo(id)?.let { js("window.hydraWidgetAdded?.("+it+")") } } }
     private fun placeDesktopWidgets(payload:String) {
-        hideDesktopWidgets()
-        if(!desktopActive||payload.length>25000)return
+        if(!desktopActive||payload.length>25000){hideDesktopWidgets();return}
         val root=rootView ?: return
         try {
             val data=JSONObject(payload);val width=data.getDouble("width")
-            if(!width.isFinite()||width<=0||web.width<=0)return
+            if(!width.isFinite()||width<=0||web.width<=0){hideDesktopWidgets();return}
             val scale=web.width/width
-            val items=data.getJSONArray("widgets")
+            val editing=data.optBoolean("editing",false)
+            val items=data.getJSONArray("widgets");val shown=mutableSetOf<Int>()
             for(i in 0 until minOf(items.length(),50)) {
                 val item=items.getJSONObject(i);val id=item.getInt("id")
-                if(widgetInfo(id)==null)continue
+                if(id in shown||widgetInfo(id)==null)continue
                 val info=desktopManager.getAppWidgetInfo(id) ?: continue
                 val x=(item.getDouble("x")*scale).toInt();val y=(item.getDouble("y")*scale).toInt();val w=(item.getDouble("w")*scale).toInt();val h=(item.getDouble("h")*scale).toInt()
                 if(x<0||y<0||w<=0||h<=0||x+w>web.width+2||y+h>web.height+2)continue
-                val view=desktopViews.getOrPut(id){desktopHost.createView(this,id,info).also { root.addView(it) }}
-                val lp=FrameLayout.LayoutParams(w,h);lp.leftMargin=x;lp.topMargin=y;view.layoutParams=lp
-                val density=resources.displayMetrics.density;val size=Pair((w/density).toInt(),(h/density).toInt())
-                if(desktopSizes[id]!=size){view.updateAppWidgetSize(null,size.first,size.second,size.first,size.second);desktopSizes[id]=size}
-                view.visibility=android.view.View.VISIBLE
+                val frame=desktopViews.getOrPut(id){
+                    DesktopWidgetFrame(id,desktopHost.createView(this,id,info)).also { root.addView(it) }
+                }
+                val inset=if(editing)minOf((10*scale).toInt(),w/5,h/5) else 0
+                val topInset=if(editing)minOf((25*scale).toInt(),h/3) else 0
+                val lp=frame.layoutParams as? FrameLayout.LayoutParams
+                val nw=(w-2*inset).coerceAtLeast(1);val nh=(h-topInset-inset).coerceAtLeast(1)
+                if(lp==null||lp.width!=nw||lp.height!=nh||lp.leftMargin!=x+inset||lp.topMargin!=y+topInset){
+                    frame.layoutParams=FrameLayout.LayoutParams(nw,nh).apply { leftMargin=x+inset;topMargin=y+topInset }
+                }
+                frame.editMode=editing
+                if(editing){frame.cancelHold();frame.importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS}
+                else frame.importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                val density=resources.displayMetrics.density;val size=Pair((w/density).toInt().coerceAtLeast(1),(h/density).toInt().coerceAtLeast(1))
+                if(!editing&&desktopSizes[id]!=size){
+                    if(Build.VERSION.SDK_INT>=31)frame.widget.updateAppWidgetSize(null,listOf(android.util.SizeF(size.first.toFloat(),size.second.toFloat())))
+                    else frame.widget.updateAppWidgetSize(null,size.first,size.second,size.first,size.second)
+                    desktopSizes[id]=size
+                }
+                frame.visibility=android.view.View.VISIBLE;shown.add(id)
             }
+            for((id,frame) in desktopViews)if(id !in shown){frame.cancelHold();frame.visibility=android.view.View.GONE}
         } catch(e:Exception) { hideDesktopWidgets() }
     }
 
@@ -209,6 +260,18 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(this@MainActivity,WidgetActivity::class.java).putExtra("theme",theme.take(12)).putExtra("desktopPick",true),desktopWidgetRequest)
         }
         @JavascriptInterface fun syncDesktopWidgets(payload:String) = runOnUiThread { placeDesktopWidgets(payload) }
+        @JavascriptInterface fun desktopWidgetMetadata():String {
+            val result=JSONArray()
+            getSharedPreferences("hydra-native-widgets",MODE_PRIVATE).getString("ids","").orEmpty().split(',').mapNotNull{it.toIntOrNull()}.distinct().take(100).forEach { id -> widgetInfo(id)?.let{result.put(it)} }
+            return result.toString()
+        }
+        @JavascriptInterface fun deleteDesktopWidget(id:Int) = runOnUiThread {
+            if(widgetInfo(id)==null)return@runOnUiThread
+            desktopViews.remove(id)?.let{rootView?.removeView(it)};desktopSizes.remove(id)
+            val storage=getSharedPreferences("hydra-native-widgets",MODE_PRIVATE)
+            try { desktopHost.deleteAppWidgetId(id);storage.edit().putString("ids",storage.getString("ids","").orEmpty().split(',').filter{it.toIntOrNull()!=id}.joinToString(",")).apply() }
+            catch(e:Exception){js("window.hydraNotice('Widget removed from desktop; instance deletion unavailable')")}
+        }
 
         @JavascriptInterface fun openWidgets(theme:String) = runOnUiThread {
             startActivity(Intent(this@MainActivity,WidgetActivity::class.java).putExtra("theme",theme.take(12)))
@@ -333,10 +396,8 @@ class MainActivity : Activity() {
         }
     }
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); js("window.hydraGoHome?.()") }
-    override fun onStart() { super.onStart();desktopActive=true;runCatching{desktopHost.startListening()} }
-    override fun onStop() { desktopActive=false;hideDesktopWidgets();runCatching{desktopHost.stopListening()};super.onStop() }
-    override fun onResume() { super.onResume(); if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.()") } }
-    override fun onPause() { hideDesktopWidgets();if(::web.isInitialized) { js("window.hydraCancelGestures?.()"); web.onPause() }; super.onPause() }
+    override fun onResume() { super.onResume();desktopActive=true;runCatching{desktopHost.startListening()}; if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.()") } }
+    override fun onPause() { desktopActive=false;hideDesktopWidgets();runCatching{desktopHost.stopListening()};if(::web.isInitialized) { js("window.hydraCancelGestures?.()"); web.onPause() }; super.onPause() }
     @Deprecated("Legacy back handling for local UI") override fun onBackPressed() { js("window.hydraBack?.()") }
     override fun onDestroy() { ready=false; worker.shutdownNow(); tts?.stop(); tts?.shutdown(); web.removeJavascriptInterface("HydraNative"); web.destroy(); super.onDestroy() }
 }

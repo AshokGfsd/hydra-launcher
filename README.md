@@ -1,4 +1,4 @@
-# HYDRA Launcher — 0.5.0
+# HYDRA Launcher — 0.5.1
 
 A premium, local-first Android launcher with the original Neural, Azure and Crimson gradients and the existing three-core HYDRA assistant.
 
@@ -62,3 +62,7 @@ The notification listener implementation, manifest service, JavaScript bridge an
 ## 0.5 desktop grid
 
 Pages now retain independent cell assignments and empty space. Edit mode page dots include add/remove empty-page controls; apps can be dragged into blank cells and moved between pages. Widget picker uses the existing native widget host registry and displays actual Android host views on the selected desktop page when normal mode is active. Widgets use provider minimum size, auto-place in available contiguous space, and can be moved or removed through edit mode. Native widget touch and placement require physical device verification. Signing key and package ID are unchanged; no notification listener capability is reintroduced.
+
+## Widget polish 0.5.1
+
+The picker uses searchable provider preview cards and a saved-instance tab. Widgets have native live previews in desktop edit mode and pointer-driven cell movement and resizing, with collision checks and cancellation. Provider metadata controls supported resize axes and minimum/maximum dimensions, with legacy widget metadata refreshed on resume. Android host views are reused and widget size options are updated only when committed size changes. Widget content is not captured, exported or transmitted. Native views are hidden during drag/page animations, while an outline indicates proposed geometry. Physical Android widget behavior still needs device validation.
