@@ -123,7 +123,7 @@ async function main(){
  const clock=await boxCenter(page.locator('#desktopClock'));await touch('touchStart',clock.x,clock.y);await page.waitForTimeout(450);await touch('touchEnd');await visible(page,'#deskEditBar');
  const widget=page.locator('#wsGrid .desktop-widget');const before=await widget.evaluate(el=>({col:el.style.gridColumn,row:el.style.gridRow}));
  const moveHandle=await boxCenter(page.getByRole('button',{name:'Move Test widget',exact:true}));const step=await page.locator('#wsGrid').evaluate(el=>parseFloat(getComputedStyle(el).gridTemplateRows)+parseFloat(getComputedStyle(el).rowGap));
- await page.mouse.move(moveHandle.x,moveHandle.y);await page.mouse.down();await page.mouse.move(moveHandle.x,moveHandle.y+step,{steps:6});await page.mouse.up();
+ await touch('touchStart',moveHandle.x,moveHandle.y);for(let i=1;i<=6;i++){await touch('touchMove',moveHandle.x,moveHandle.y+step*i/6);await page.waitForTimeout(12)}await touch('touchEnd');
  assert.notEqual(await widget.evaluate(el=>el.style.gridRow),before.row,'Widget moves into another cell');
  const resize=await boxCenter(page.getByRole('button',{name:'Resize Test widget',exact:true}));const beforeSize=await widget.evaluate(el=>el.style.gridRow);
  await page.mouse.move(resize.x,resize.y);await page.mouse.down();await page.mouse.move(resize.x,resize.y+step,{steps:6});await page.mouse.up();

@@ -109,10 +109,11 @@ class MainActivity : Activity() {
                 val frame=desktopViews.getOrPut(id){
                     DesktopWidgetFrame(id,desktopHost.createView(this,id,info)).also { root.addView(it) }
                 }
-                val inset=if(editing)minOf((10*scale).toInt(),w/5,h/5) else 0
-                val topInset=if(editing)minOf((25*scale).toInt(),h/3) else 0
+                val inset=if(editing)minOf((7*scale).toInt(),w/8,h/8) else 0
+                val topInset=if(editing)minOf((27*scale).toInt(),h/3) else 0
+                val bottomInset=if(editing)minOf((26*scale).toInt(),h/3) else 0
                 val lp=frame.layoutParams as? FrameLayout.LayoutParams
-                val nw=(w-2*inset).coerceAtLeast(1);val nh=(h-topInset-inset).coerceAtLeast(1)
+                val nw=(w-2*inset).coerceAtLeast(1);val nh=(h-topInset-bottomInset).coerceAtLeast(1)
                 if(lp==null||lp.width!=nw||lp.height!=nh||lp.leftMargin!=x+inset||lp.topMargin!=y+topInset){
                     frame.layoutParams=FrameLayout.LayoutParams(nw,nh).apply { leftMargin=x+inset;topMargin=y+topInset }
                 }
@@ -396,7 +397,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); js("window.hydraGoHome?.()") }
-    override fun onResume() { super.onResume();desktopActive=true;runCatching{desktopHost.startListening()}; if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.()") } }
+    override fun onResume() { super.onResume();desktopActive=true;runCatching{desktopHost.startListening()}; if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.();window.hydraRefreshWidgets?.()");sendPendingWidget() } }
     override fun onPause() { desktopActive=false;hideDesktopWidgets();runCatching{desktopHost.stopListening()};if(::web.isInitialized) { js("window.hydraCancelGestures?.()"); web.onPause() }; super.onPause() }
     @Deprecated("Legacy back handling for local UI") override fun onBackPressed() { js("window.hydraBack?.()") }
     override fun onDestroy() { ready=false; worker.shutdownNow(); tts?.stop(); tts?.shutdown(); web.removeJavascriptInterface("HydraNative"); web.destroy(); super.onDestroy() }
