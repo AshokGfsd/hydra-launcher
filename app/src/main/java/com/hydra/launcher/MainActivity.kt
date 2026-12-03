@@ -164,7 +164,21 @@ class MainActivity : Activity() {
             runOnUiThread { js("window.hydraLocalSearch?.("+token+","+quote(scope)+","+result+")") }
         }
     }
+    private fun hasNotificationAccess():Boolean {
+        val component=ComponentName(this,HydraNotificationListener::class.java)
+        return if(Build.VERSION.SDK_INT>=27) getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(component)
+        else Settings.Secure.getString(contentResolver,"enabled_notification_listeners").orEmpty().split(':').any { ComponentName.unflattenFromString(it)==component }
+    }
     inner class Bridge {
+        @JavascriptInterface fun openWidgets(theme:String) = runOnUiThread {
+            startActivity(Intent(this@MainActivity,WidgetActivity::class.java).putExtra("theme",theme.take(12)))
+        }
+        @JavascriptInterface fun openNotificationAccess() = runOnUiThread {
+            try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            catch(e:Exception) { js("window.hydraNotice('Notification access settings unavailable')") }
+        }
+        @JavascriptInterface fun badgeCounts():String = if(hasNotificationAccess()) JSONObject(HydraNotificationListener.counts).toString() else "{}"
+
         @JavascriptInterface fun pickWallpaper() = runOnUiThread {
             try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),wallpaperRequest) }
             catch(e:Exception) { js("window.hydraNotice('Image picker unavailable')") }
