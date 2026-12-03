@@ -11,9 +11,6 @@
     </queries>
     <application android:theme="@style/AppTheme" android:label="HYDRA Launcher" android:icon="@drawable/ic_hydra" android:allowBackup="false" android:usesCleartextTraffic="false" android:hardwareAccelerated="true">
         <activity android:name=".WidgetActivity" android:exported="false"/>
-        <service android:name=".HydraNotificationListener" android:label="HYDRA notification badges" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="false">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
-        </service>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

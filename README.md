@@ -1,4 +1,4 @@
-# HYDRA Launcher — 0.4.0
+# HYDRA Launcher — 0.4.1
 
 A premium, local-first Android launcher with the original Neural, Azure and Crimson gradients and the existing three-core HYDRA assistant.
 
@@ -51,6 +51,10 @@ The current artifact remains a development/debug APK; this is not a Play Store p
 
 Long press the clock, blank desktop area or an app to enter editing. The bottom toolbar opens wallpaper, clock/native widgets, themes and settings. Multi-select to group apps into folders or move groups. The original three gradients and assistant selection are retained. Settings are categorized and include clock styles, colors, adaptive grid, icon shape/scale, page effects, gestures, search scopes, hidden apps, layout locking, and local JSON export/import.
 
-Contacts and audio search require separate user permission. Gallery wallpaper is copied into app-private storage. Notification badges count active notifications per app only after the user grants notification listener access; no notification text is stored. Widgets are hosted on a dedicated native dashboard, not embedded or resizable inside the WebView desktop grid. Zero screen is an optional favorites/recent panel accessed by swiping right from the first page.
+Contacts and audio search require separate user permission. Gallery wallpaper is copied into app-private storage. Notification-count badges and the notification listener have been removed from the app to minimize sensitive access. Widgets are hosted on a dedicated native dashboard, not embedded or resizable inside the WebView desktop grid. Zero screen is an optional favorites/recent panel accessed by swiping right from the first page.
 
-Current limitations: native widget placement on the main grid, arbitrary empty-cell desktop layout, full external AI backend integration, and device-specific animation/permissions testing are not completed. Backup JSON contains launcher preferences, not media, widget-host IDs, or private content. The existing signing key, package ID and versionCode 5 are used; permanently signed 0.3.1 installations can upgrade normally if Android accepts the verified signer.
+Current limitations: native widget placement on the main grid, arbitrary empty-cell desktop layout, full external AI backend integration, and device-specific animation/permissions testing are not completed. Backup JSON contains launcher preferences, not media, widget-host IDs, or private content. The existing signing key, package ID and versionCode 6 are used; permanently signed 0.3.1 installations can upgrade normally if Android accepts the verified signer.
+
+## 0.4.1 permission minimization
+
+The notification listener implementation, manifest service, JavaScript bridge and badge controls have been removed entirely. Internet-distributed builds do not need access to other apps' notifications. The packaged manifest is checked in CI for notification listener, accessibility and SMS capabilities. Keep Play Protect enabled; if the revised APK is still flagged, use Google's developer appeal process. The package and original signing certificate are unchanged. Contact/audio search remains opt-in and uses ordinary Android runtime permissions.

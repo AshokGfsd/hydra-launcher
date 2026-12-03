@@ -76,6 +76,17 @@ jobs:
           PACKAGE="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
           test "$PACKAGE" = "com.hydra.launcher"
           echo "APK identity and permanent signer verified."
+      - name: Verify APK permission minimization
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          MANIFEST="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml)"
+          if grep -E 'BIND_NOTIFICATION_LISTENER_SERVICE|android.service.notification.NotificationListenerService|BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|android.permission.(READ_SMS|RECEIVE_SMS)' <<< "$MANIFEST"; then
+            echo "::error::Unexpected high-risk permission or service in launcher manifest. Remove the capability before distribution."
+            exit 1
+          fi
+          echo "APK manifest permission audit passed."
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/hydra-launcher.p12"
