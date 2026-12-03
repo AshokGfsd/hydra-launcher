@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var ttsReady = false
     private val assetUrl = "file:///android_asset/index.html"
     private val voiceRequest = 12
+    private val wallpaperRequest = 21
     private var rootView: FrameLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,7 +111,90 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
         } catch(e: Exception) { js("window.hydraNotice('Open Settings > Default apps > Home app')") }
     }
+    private fun searchPermission(scope:String): String? = when(scope) {
+        "contacts" -> android.Manifest.permission.READ_CONTACTS
+        "audio" -> if(Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        else -> null
+    }
+    private fun hasSearchPermission(scope:String): Boolean = searchPermission(scope)?.let { checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED } ?: false
+    private fun wallpaperData(): String {
+        val file=java.io.File(filesDir,"workspace-wallpaper.jpg")
+        return if(file.isFile && file.length() <= 2500000) "data:image/jpeg;base64," + Base64.encodeToString(file.readBytes(),Base64.NO_WRAP) else ""
+    }
+    private fun importWallpaper(uri:android.net.Uri) {
+        worker.execute {
+            try {
+                val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it,null,bounds) }
+                require(bounds.outWidth>0 && bounds.outHeight>0)
+                var sample=1
+                while(bounds.outWidth/sample>1600 || bounds.outHeight/sample>2000) sample*=2
+                val options=android.graphics.BitmapFactory.Options().apply { inSampleSize=sample }
+                val bitmap=contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it,null,options) } ?: error("Invalid image")
+                try {
+                    val temp=java.io.File(filesDir,"workspace-wallpaper.tmp")
+                    temp.outputStream().use { require(bitmap.compress(Bitmap.CompressFormat.JPEG,82,it)) }
+                    require(temp.length() <= 2500000)
+                    val dest=java.io.File(filesDir,"workspace-wallpaper.jpg")
+                    require(temp.renameTo(dest))
+                } finally { bitmap.recycle() }
+                val data=wallpaperData()
+                runOnUiThread { js("window.hydraWallpaper?.("+quote(data)+",true)") }
+            } catch(e:Exception) { runOnUiThread { js("window.hydraNotice('Unable to load selected image')") } }
+        }
+    }
+    private fun localSearch(query:String,scope:String,token:Int) {
+        if(query.length !in 2..120 || !hasSearchPermission(scope)) { runOnUiThread { js("window.hydraLocalSearch?.("+token+","+quote(scope)+",[])") }; return }
+        worker.execute {
+            val result=JSONArray()
+            try {
+                if(scope=="contacts") {
+                    val uri=android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_FILTER_URI,android.net.Uri.encode(query))
+                    contentResolver.query(uri,arrayOf(android.provider.ContactsContract.Contacts._ID,android.provider.ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),null,null,android.provider.ContactsContract.Contacts.DISPLAY_NAME_PRIMARY+" ASC")?.use { cursor ->
+                        while(result.length()<25 && cursor.moveToNext()) result.put(JSONObject().put("id",cursor.getLong(0).toString()).put("name",cursor.getString(1).orEmpty()))
+                    }
+                } else if(scope=="audio") {
+                    val uri=android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    val title=android.provider.MediaStore.Audio.Media.TITLE
+                    contentResolver.query(uri,arrayOf(android.provider.MediaStore.Audio.Media._ID,title),"$title LIKE ?",arrayOf("%$query%"),"$title ASC")?.use { cursor ->
+                        while(result.length()<25 && cursor.moveToNext()) result.put(JSONObject().put("id",cursor.getLong(0).toString()).put("name",cursor.getString(1).orEmpty()))
+                    }
+                }
+            } catch(e:Exception) { /* permission revoked or provider unavailable */ }
+            runOnUiThread { js("window.hydraLocalSearch?.("+token+","+quote(scope)+","+result+")") }
+        }
+    }
     inner class Bridge {
+        @JavascriptInterface fun pickWallpaper() = runOnUiThread {
+            try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),wallpaperRequest) }
+            catch(e:Exception) { js("window.hydraNotice('Image picker unavailable')") }
+        }
+        @JavascriptInterface fun loadWallpaper() {
+            worker.execute { val data=runCatching { wallpaperData() }.getOrDefault(""); runOnUiThread { js("window.hydraWallpaper?.("+quote(data)+",false)") } }
+        }
+        @JavascriptInterface fun requestSearchPermission(scope:String) = runOnUiThread {
+            val permission=searchPermission(scope) ?: return@runOnUiThread
+            if(hasSearchPermission(scope)) js("window.hydraSearchPermission?.("+quote(scope)+",true)")
+            else requestPermissions(arrayOf(permission),if(scope=="contacts") 31 else 32)
+        }
+        @JavascriptInterface fun searchLocal(query:String,scope:String,token:Int) = localSearch(query.trim(),scope,token)
+        @JavascriptInterface fun openLocalResult(scope:String,id:String) = runOnUiThread {
+            try {
+                require(hasSearchPermission(scope))
+                val value=id.toLongOrNull() ?: error("Invalid item")
+                require(value>0)
+                val base=when(scope) {
+                    "contacts" -> android.provider.ContactsContract.Contacts.CONTENT_URI
+                    "audio" -> android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    else -> error("Invalid scope")
+                }
+                val uri=android.content.ContentUris.withAppendedId(base,value)
+                val intent=Intent(Intent.ACTION_VIEW,uri)
+                if(scope=="audio") intent.setDataAndType(uri,"audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(intent)
+            } catch(e:Exception) { js("window.hydraNotice('Unable to open search result')") }
+        }
+
         @JavascriptInterface fun loadApps() = runOnUiThread { listApps() }
         @JavascriptInterface fun launchApp(id:String) = runOnUiThread { if(!launch(id)) js("window.hydraNotice('App could not be opened')") }
         @JavascriptInterface fun recent(): String = prefs.getString("recent","[]") ?: "[]"
@@ -188,7 +272,15 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==wallpaperRequest && resultCode==RESULT_OK) { data?.data?.let { importWallpaper(it) }; return }
         if(requestCode==voiceRequest) { val text=if(resultCode==RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty() else ""; js("window.hydraVoice(${quote(text)},${quote(if(text.isBlank()) "No speech received" else "")})") }
+    }
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==31 || requestCode==32) {
+            val scope=if(requestCode==31) "contacts" else "audio"
+            js("window.hydraSearchPermission?.("+quote(scope)+","+hasSearchPermission(scope)+")")
+        }
     }
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); js("window.hydraGoHome?.()") }
     override fun onResume() { super.onResume(); if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.()") } }
