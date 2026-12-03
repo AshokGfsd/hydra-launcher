@@ -108,6 +108,18 @@ async function main(){
  const cp=await boxCenter(page.locator('#desktopClock'));await touch('touchStart',cp.x,cp.y);await page.waitForTimeout(450);await touch('touchEnd');await visible(page,'#deskEditBar');
  await page.locator('#wsGrid .ws-app').nth(0).tap();await page.locator('#wsGrid .ws-app').nth(1).tap();await page.locator('#deskFolder').tap();await visible(page,'#wsMenuCard .desk-folder-grid');assert.equal(await page.locator('.desk-folder-grid button').count(),2);
  await page.locator('#wsMenuCard button').filter({hasText:'Done'}).tap();await page.locator('#deskDone').tap();await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('#wsGrid .desk-folder-icon').count(),1);
+ // Independent empty page is persisted and does not auto-fill from other pages.
+ await page.setViewportSize({width:390,height:844});await page.waitForTimeout(150);
+ const p0=await boxCenter(page.locator('#desktopClock'));await touch('touchStart',p0.x,p0.y);await page.waitForTimeout(450);await touch('touchEnd');await visible(page,'#deskEditBar');
+ await page.getByRole('button',{name:'Add page',exact:true}).tap();
+ assert.equal(await page.locator('#wsGrid .ws-app').count(),0);
+ await page.evaluate(()=>window.hydraWidgetAdded({id:123,name:'Test widget',width:180,height:80}));
+ await visible(page,'#wsGrid .desktop-widget');
+ assert.equal(await page.locator('#wsGrid .ws-app').count(),0);
+ await page.locator('#deskDone').tap();await page.reload();await anyVisible(page,'#wsGrid .ws-app');
+ await page.locator('#wsDots .ws-dot').nth(1).tap();await page.waitForTimeout(500);
+ assert.equal(await page.locator('#wsGrid .desktop-widget').count(),1);
+ assert.equal(await page.locator('#wsGrid .ws-app').count(),0);
  assert.deepEqual(errors,[]);console.log('PASS: touch swipe, drag refresh, reorder, pin, touch cancellation, custom settings, persistence, recent dedupe/search/clear, assistant, and responsive bounds');
  await context.close();
  }finally{await browser.close();server.close()}

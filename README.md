@@ -1,4 +1,4 @@
-# HYDRA Launcher — 0.4.1
+# HYDRA Launcher — 0.5.0
 
 A premium, local-first Android launcher with the original Neural, Azure and Crimson gradients and the existing three-core HYDRA assistant.
 
@@ -58,3 +58,7 @@ Current limitations: native widget placement on the main grid, arbitrary empty-c
 ## 0.4.1 permission minimization
 
 The notification listener implementation, manifest service, JavaScript bridge and badge controls have been removed entirely. Internet-distributed builds do not need access to other apps' notifications. The packaged manifest is checked in CI for notification listener, accessibility and SMS capabilities. Keep Play Protect enabled; if the revised APK is still flagged, use Google's developer appeal process. The package and original signing certificate are unchanged. Contact/audio search remains opt-in and uses ordinary Android runtime permissions.
+
+## 0.5 desktop grid
+
+Pages now retain independent cell assignments and empty space. Edit mode page dots include add/remove empty-page controls; apps can be dragged into blank cells and moved between pages. Widget picker uses the existing native widget host registry and displays actual Android host views on the selected desktop page when normal mode is active. Widgets use provider minimum size, auto-place in available contiguous space, and can be moved or removed through edit mode. Native widget touch and placement require physical device verification. Signing key and package ID are unchanged; no notification listener capability is reintroduced.

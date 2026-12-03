@@ -53,7 +53,7 @@ class WidgetActivity : Activity() {
         top.addView(label("Widgets",24f),LinearLayout.LayoutParams(0,-2,1f))
         top.addView(button("Add"){chooseProvider()})
         root.addView(top)
-        root.addView(label("Your native Android widgets. Tap Add to choose a supported widget.",13f))
+        root.addView(label(if(intent.getBooleanExtra("desktopPick",false)) "Choose an existing widget or tap Add. The widget will be placed on your desktop." else "Your native Android widgets. Tap Add to choose a supported widget.",13f))
         content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         val scroll=ScrollView(this).apply { addView(content);isFillViewport=true }
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -72,7 +72,7 @@ class WidgetActivity : Activity() {
             val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(8),dp(10),dp(10));background=GradientDrawable().apply{setColor(0x302f5464);cornerRadius=dp(15).toFloat();setStroke(dp(1),0x5075a8b5)} }
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL }
             row.addView(label(info.loadLabel(packageManager),14f),LinearLayout.LayoutParams(0,-2,1f))
-            row.addView(button("Remove"){AlertDialog.Builder(this).setMessage("Remove this widget?").setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->runCatching{host.deleteAppWidgetId(id)};persist(ids().filter{it!=id});render()}.show()})
+            if(intent.getBooleanExtra("desktopPick",false)) row.addView(button("Place"){returnWidget(id)}) else row.addView(button("Remove"){AlertDialog.Builder(this).setMessage("Remove this widget?").setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->runCatching{host.deleteAppWidgetId(id)};persist(ids().filter{it!=id});render()}.show()})
             card.addView(row)
             try {
                 val view=host.createView(this,id,info)
@@ -103,7 +103,8 @@ class WidgetActivity : Activity() {
         if(info.configure!=null){try{host.startAppWidgetConfigureActivityForResult(this,pendingId,0,configRequest,null)}catch(e:Exception){cancelPending();Toast.makeText(this,"Widget configuration unavailable",Toast.LENGTH_SHORT).show()}}
         else finishPending()
     }
-    private fun finishPending() { if(pendingId!=AppWidgetManager.INVALID_APPWIDGET_ID){persist(ids()+pendingId);pendingId=AppWidgetManager.INVALID_APPWIDGET_ID;render()} }
+    private fun returnWidget(id:Int) { setResult(RESULT_OK,Intent().putExtra("desktopWidgetId",id));finish() }
+    private fun finishPending() { if(pendingId!=AppWidgetManager.INVALID_APPWIDGET_ID){val id=pendingId;persist(ids()+id);pendingId=AppWidgetManager.INVALID_APPWIDGET_ID;if(intent.getBooleanExtra("desktopPick",false))returnWidget(id) else render()} }
     private fun cancelPending() { if(pendingId!=AppWidgetManager.INVALID_APPWIDGET_ID){runCatching{host.deleteAppWidgetId(pendingId)};pendingId=AppWidgetManager.INVALID_APPWIDGET_ID} }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)

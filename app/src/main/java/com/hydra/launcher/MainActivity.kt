@@ -40,6 +40,45 @@ class MainActivity : Activity() {
     private val voiceRequest = 12
     private val wallpaperRequest = 21
     private var rootView: FrameLayout? = null
+    private val desktopHost by lazy { android.appwidget.AppWidgetHost(this,404) }
+    private val desktopManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
+    private val desktopViews=mutableMapOf<Int,android.appwidget.AppWidgetHostView>()
+    private val desktopSizes=mutableMapOf<Int,Pair<Int,Int>>()
+    private val desktopWidgetRequest=61
+    private var desktopActive=false
+    private var pendingDesktopWidget=0
+    private fun hideDesktopWidgets() { desktopViews.values.forEach { it.visibility=android.view.View.GONE } }
+    private fun widgetInfo(id:Int):JSONObject? {
+        val known=getSharedPreferences("hydra-native-widgets",MODE_PRIVATE).getString("ids","").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+        if(id !in known)return null
+        val info=desktopManager.getAppWidgetInfo(id) ?: return null
+        val density=resources.displayMetrics.density
+        return JSONObject().put("id",id).put("name",info.loadLabel(packageManager)).put("width",(info.minWidth/density).toInt().coerceAtLeast(1)).put("height",(info.minHeight/density).toInt().coerceAtLeast(1))
+    }
+    private fun sendPendingWidget() { if(ready && pendingDesktopWidget>0) { val id=pendingDesktopWidget;pendingDesktopWidget=0;widgetInfo(id)?.let { js("window.hydraWidgetAdded?.("+it+")") } } }
+    private fun placeDesktopWidgets(payload:String) {
+        hideDesktopWidgets()
+        if(!desktopActive||payload.length>25000)return
+        val root=rootView ?: return
+        try {
+            val data=JSONObject(payload);val width=data.getDouble("width")
+            if(!width.isFinite()||width<=0||web.width<=0)return
+            val scale=web.width/width
+            val items=data.getJSONArray("widgets")
+            for(i in 0 until minOf(items.length(),50)) {
+                val item=items.getJSONObject(i);val id=item.getInt("id")
+                if(widgetInfo(id)==null)continue
+                val info=desktopManager.getAppWidgetInfo(id) ?: continue
+                val x=(item.getDouble("x")*scale).toInt();val y=(item.getDouble("y")*scale).toInt();val w=(item.getDouble("w")*scale).toInt();val h=(item.getDouble("h")*scale).toInt()
+                if(x<0||y<0||w<=0||h<=0||x+w>web.width+2||y+h>web.height+2)continue
+                val view=desktopViews.getOrPut(id){desktopHost.createView(this,id,info).also { root.addView(it) }}
+                val lp=FrameLayout.LayoutParams(w,h);lp.leftMargin=x;lp.topMargin=y;view.layoutParams=lp
+                val density=resources.displayMetrics.density;val size=Pair((w/density).toInt(),(h/density).toInt())
+                if(desktopSizes[id]!=size){view.updateAppWidgetSize(null,size.first,size.second,size.first,size.second);desktopSizes[id]=size}
+                view.visibility=android.view.View.VISIBLE
+            }
+        } catch(e:Exception) { hideDesktopWidgets() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,7 +99,7 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.toString() != assetUrl
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     if (request.url.toString() == assetUrl) null else WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-                override fun onPageFinished(view: WebView, url: String) { if (url == assetUrl) { ready = true; js("window.hydraRefreshHome?.()") } }
+                override fun onPageFinished(view: WebView, url: String) { if (url == assetUrl) { ready = true; js("window.hydraRefreshHome?.();window.hydraRefreshWidgets?.()");sendPendingWidget() } }
             }
         }
         val root = FrameLayout(this)
@@ -165,6 +204,12 @@ class MainActivity : Activity() {
         }
     }
     inner class Bridge {
+        @JavascriptInterface fun pickDesktopWidget(theme:String) = runOnUiThread {
+            hideDesktopWidgets()
+            startActivityForResult(Intent(this@MainActivity,WidgetActivity::class.java).putExtra("theme",theme.take(12)).putExtra("desktopPick",true),desktopWidgetRequest)
+        }
+        @JavascriptInterface fun syncDesktopWidgets(payload:String) = runOnUiThread { placeDesktopWidgets(payload) }
+
         @JavascriptInterface fun openWidgets(theme:String) = runOnUiThread {
             startActivity(Intent(this@MainActivity,WidgetActivity::class.java).putExtra("theme",theme.take(12)))
         }
@@ -276,6 +321,7 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==desktopWidgetRequest) { if(resultCode==RESULT_OK) { pendingDesktopWidget=data?.getIntExtra("desktopWidgetId",0)?:0;sendPendingWidget() };return }
         if(requestCode==wallpaperRequest && resultCode==RESULT_OK) { data?.data?.let { importWallpaper(it) }; return }
         if(requestCode==voiceRequest) { val text=if(resultCode==RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty() else ""; js("window.hydraVoice(${quote(text)},${quote(if(text.isBlank()) "No speech received" else "")})") }
     }
@@ -287,8 +333,10 @@ class MainActivity : Activity() {
         }
     }
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); js("window.hydraGoHome?.()") }
+    override fun onStart() { super.onStart();desktopActive=true;runCatching{desktopHost.startListening()} }
+    override fun onStop() { desktopActive=false;hideDesktopWidgets();runCatching{desktopHost.stopListening()};super.onStop() }
     override fun onResume() { super.onResume(); if(::web.isInitialized) { web.onResume(); js("window.hydraRefreshHome?.()") } }
-    override fun onPause() { if(::web.isInitialized) { js("window.hydraCancelGestures?.()"); web.onPause() }; super.onPause() }
+    override fun onPause() { hideDesktopWidgets();if(::web.isInitialized) { js("window.hydraCancelGestures?.()"); web.onPause() }; super.onPause() }
     @Deprecated("Legacy back handling for local UI") override fun onBackPressed() { js("window.hydraBack?.()") }
     override fun onDestroy() { ready=false; worker.shutdownNow(); tts?.stop(); tts?.shutdown(); web.removeJavascriptInterface("HydraNative"); web.destroy(); super.onDestroy() }
 }
