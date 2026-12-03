@@ -1,4 +1,4 @@
-# HYDRA Launcher — 0.2.0
+# HYDRA Launcher — 0.3.1
 
 A premium, local-first Android launcher with the original Neural, Azure and Crimson gradients and the existing three-core HYDRA assistant.
 
@@ -31,3 +31,18 @@ node tests/workspace.cjs
 ```
 
 See the current Actions run for verified results. Browser tests do not substitute for physical Android device testing, real microphone/TTS testing or device-specific WebView and gesture validation. No remote backend integration or work-profile support is claimed.
+
+## Permanent APK update signing (0.3.1 onward)
+
+The previous CI used a fresh default Android debug certificate on ephemeral runners. This could prevent in-place upgrades. All distributed debug APKs now require the same dedicated PKCS12 signing key (alias `hydra-launcher`) stored only in GitHub Actions repository secrets:
+
+- `HYDRA_KEYSTORE_BASE64`: base64-encoded private PKCS12 keystore.
+- `HYDRA_KEYSTORE_PASSWORD`: its password.
+
+Configure these once under Settings > Secrets and variables > Actions > New repository secret. Keep an encrypted offline backup. Never commit or print either secret. Do not rotate the key casually. CI fails closed if the secrets are missing, the certificate differs from the pinned fingerprint, or the APK signature or package identity cannot be verified. Local debug builds without the signing environment variables are for development only and cannot be installed over the permanently signed APK.
+
+Package: `com.hydra.launcher`. Certificate SHA-256: `fc481abd57eab9f8caf9aeca6ead9d1475456bfde5ea4c53c2462f24a26ed7f7`.
+
+An older APK signed with an unrelated key cannot be updated in place using this new key; Android enforces certificate continuity. If its original signing key was not preserved, switch to the system launcher and uninstall the old build once before installing 0.3.1. Uninstallation may erase HYDRA preferences and history. Subsequent versions must retain the same signing key, package name and nondecreasing version code. Increment versionCode for releases.
+
+The current artifact remains a development/debug APK; this is not a Play Store production release.

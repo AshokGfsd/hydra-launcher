@@ -4,3 +4,10 @@ local.properties
 .idea/
 *.iml
 *.jks
+
+# Never commit signing credentials or private keys
+*.p12
+*.keystore
+*.pkcs12
+HYDRA_KEYSTORE_BASE64.txt
+HYDRA_KEYSTORE_PASSWORD.txt
