@@ -38,6 +38,8 @@ jobs:
           cmp reference/AURA-Launcher.html app/src/main/assets/index.html
           node --check app/src/main/assets/aura-android.js
           node tests/aura-parity.cjs
+      - name: Bundle original AURA font families
+        run: python3 scripts/bundle-aura-fonts.py
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

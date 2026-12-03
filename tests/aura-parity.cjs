@@ -13,5 +13,7 @@ await page.evaluate(()=>{closeSettings();addPage(curPage);setPage(S.pages.length
 assert.equal(await page.evaluate(()=>!!S.pages.flatMap(p=>Object.values(p.cells)).find(it=>it.nativeId===123)),true);
 await page.evaluate(()=>toggleQuick('wifi'));assert.deepEqual(await page.evaluate(()=>calls.at(-1)),['setting','wifi']);
 await page.evaluate(()=>openVoice('search'));assert.deepEqual(await page.evaluate(()=>calls.at(-1)),['listen']);
-assert.deepEqual(errors,[]);console.log('PASS: exact AURA reference boot, theme and widget catalogs, native app mapping, app launch, settings, native widget placement, voice bridge and quick settings');
+await page.evaluate(()=>{closeAllOverlays();closeSettings();for(const theme of THEMES){applyThemeById(theme.id);if(S.theme!==theme.id)throw Error('Theme failure '+theme.id)}applyThemeById('midnight');for(const transition of ['slide','fade','depth','cube','stack','zoom','parallax','card','none']){S.settings.transition=transition;setPage(0,false);setPage(1,false)}});
+for(const panel of ['main','appearance','gestures','others','dock','clock','hidden','widgets','themes','search','backup','aura','privacy','about']){await page.evaluate(p=>openSettings(p),panel);assert((await page.locator('#setTitle').textContent()).length>0,'Panel '+panel);assert((await page.locator('#setBody').textContent()).length>0,'Panel content '+panel)}
+await page.evaluate(()=>{closeSettings();hydraGoHome()});assert.deepEqual(errors,[]);console.log('PASS: exact AURA reference boot, theme and widget catalogs, native app mapping, app launch, settings, native widget placement, voice bridge and quick settings');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

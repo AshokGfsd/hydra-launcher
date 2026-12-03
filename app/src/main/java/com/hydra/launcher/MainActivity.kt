@@ -124,7 +124,7 @@ class MainActivity : Activity() {
                 else frame.importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 val density=resources.displayMetrics.density;val size=Pair((w/density).toInt().coerceAtLeast(1),(h/density).toInt().coerceAtLeast(1))
                 if(!editing&&desktopSizes[id]!=size){
-                    if(Build.VERSION.SDK_INT>=31)frame.widget.updateAppWidgetSize(null,listOf(android.util.SizeF(size.first.toFloat(),size.second.toFloat())))
+                    if(Build.VERSION.SDK_INT>=31)frame.widget.updateAppWidgetSize(Bundle(),listOf(android.util.SizeF(size.first.toFloat(),size.second.toFloat())))
                     else frame.widget.updateAppWidgetSize(null,size.first,size.second,size.first,size.second)
                     desktopSizes[id]=size
                 }
@@ -153,7 +153,7 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.toString() != assetUrl
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     if (request.url.toString() == assetUrl) null else WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-                override fun onPageFinished(view: WebView, url: String) { if (url == assetUrl) { ready = true; js(assets.open("aura-android.js").bufferedReader().use { it.readText() });js("window.hydraRefreshHome?.();window.hydraRefreshWidgets?.()");sendPendingWidget() } }
+                override fun onPageFinished(view: WebView, url: String) { if (url == assetUrl) { ready = true; val fontCss=runCatching{assets.open("aura-fonts.css").bufferedReader().use{it.readText()}}.getOrDefault("");if(fontCss.isNotEmpty())js("(function(){var s=document.createElement('style');s.textContent="+quote(fontCss)+";document.head.append(s);})();");js(assets.open("aura-android.js").bufferedReader().use { it.readText() });js("window.hydraRefreshHome?.();window.hydraRefreshWidgets?.()");sendPendingWidget() } }
             }
         }
         val root = FrameLayout(this)
