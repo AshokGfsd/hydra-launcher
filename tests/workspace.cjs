@@ -31,7 +31,7 @@ async function main(){
    return {groups:[...document.querySelectorAll('.ws-group')].map(el=>({name:el.querySelector('h3')?.textContent,inside:settings.contains(el),hidden:el.getClientRects().length===0})),drawerOwnsSettings:drawer.contains(settings),unexpectedChildren:[...app.children].filter(el=>el.classList.contains('ws-group')).map(el=>el.textContent.slice(0,80)),height:r.height,hitTests:buttons.map(el=>{const b=el.getBoundingClientRect();const x=b.left+b.width/2,y=b.top+b.height/2;const hit=document.elementFromPoint(x,y);return {id:el.dataset.appId,hit:hit?.closest('.ws-app')?.dataset.appId??null,interceptor:hit?.id||hit?.className||hit?.tagName,inside:y>=r.top&&y<=r.bottom}})};
  });
  assert.equal(layout.drawerOwnsSettings,true,JSON.stringify(layout));
- assert.equal(layout.groups.length,4,JSON.stringify(layout));
+ assert.equal(layout.groups.length,10,JSON.stringify(layout));
  assert(layout.groups.every(g=>g.inside&&g.hidden),JSON.stringify(layout));
  assert.deepEqual(layout.unexpectedChildren,[],JSON.stringify(layout));
  assert(layout.height>100,JSON.stringify(layout));
@@ -39,6 +39,9 @@ async function main(){
  console.log('PASS: settings DOM containment, hidden panels and every visible app hit target');
  const cdp=await context.newCDPSession(page);
  async function touch(type,x,y){await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x,y,id:1}]})}
+ async function enterSettings(){if(!(await page.locator('#deskEditBar').isVisible())){const a=await boxCenter(page.locator('#desktopClock'));await touch('touchStart',a.x,a.y);await page.waitForTimeout(450);await touch('touchEnd');await visible(page,'#deskEditBar')}await page.locator('#deskSettings').tap();await visible(page,'#deskSettingsIndex')}
+ async function category(id){if(!(await page.locator('#deskSettingsIndex').isVisible()))await page.locator('#drawerClose').tap();await page.locator('#deskSettingsIndex [data-category="'+id+'"]').tap()}
+ async function closePanel(){if(await page.locator('#drawer').isVisible()){await page.locator('#drawerClose').tap();await page.waitForTimeout(300);if(await page.locator('#drawer').isVisible())await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'})}if(await page.locator('#deskEditBar').isVisible())await page.locator('#deskDone').tap()}
  async function swipe(){
   const item=page.locator('#wsGrid .ws-app').nth(2);
   await item.waitFor({state:'visible'});await page.waitForTimeout(150);
@@ -53,7 +56,7 @@ async function main(){
   await touch('touchEnd');await page.waitForTimeout(340);
  }
  await swipe();assert.equal(await page.locator('#wsDots [aria-current=true]').getAttribute('aria-label').then(s=>s.split(' ')[2]),'2');
- await page.locator('#wsPrev').tap();await page.waitForTimeout(340);
+ await page.locator('#wsDots button').first().tap();await page.waitForTimeout(340);
  assert.equal(await page.locator('#wsGrid .ws-app').first().getAttribute('data-app-id'),'app-00');
  const tapPoint=await boxCenter(page.locator('#wsGrid .ws-app').first());await touch('touchStart',tapPoint.x,tapPoint.y);await touch('touchEnd');await page.waitForTimeout(100);assert.deepEqual(await page.evaluate(()=>window.__launches),['app-00'],'App tap should launch once');
  const first=await boxCenter(page.locator('#wsGrid .ws-app').first()),second=await boxCenter(page.locator('#wsGrid .ws-app').nth(1));
@@ -66,37 +69,44 @@ async function main(){
  await touch('touchStart',a.x,a.y);await page.waitForTimeout(440);await touch('touchMove',left.x,left.y);await touch('touchEnd');await page.waitForTimeout(100);await noGhost(page);
  assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
  const b=await boxCenter(page.locator('#wsGrid .ws-app').first());await touch('touchStart',b.x,b.y);await page.waitForTimeout(440);await touch('touchCancel');await noGhost(page);
- await page.locator('#workspaceSettings').tap();await visible(page,'#wsSettingsScroll');
+ await enterSettings();await category('appearance');await visible(page,'#wsSettingsScroll');
  await page.locator('#wsColumns [data-value="5"]').tap();await page.locator('#wsIconSize [data-value="38"]').tap();await page.locator('#wsSettingsScroll [data-theme="red"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'red');
- await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
- await page.locator('#recentTile').tap();await anyVisible(page,'.ws-recent-name');assert.equal(await page.locator('.ws-recent-name').count(),2);assert.equal(await page.locator('.ws-recent-count').first().textContent(),'2×');
+ await closePanel();await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-theme'),'red');assert.match(await page.locator('#wsLeft').getAttribute('aria-label'),/App 01 shortcut/);
+ await enterSettings();await category('folders');await page.locator('#deskRecent').tap();await anyVisible(page,'.ws-recent-name');assert.equal(await page.locator('.ws-recent-name').count(),2);assert.equal(await page.locator('.ws-recent-count').first().textContent(),'2×');
  await page.locator('#appSearch').fill('App 01');assert.equal(await page.locator('.ws-recent-name').count(),1);
- await page.locator('#appSearch').fill('');await page.locator('#wsClearRecent').tap();await page.locator('#wsMenuCard button').filter({hasText:'Clear history'}).tap();await visible(page,'.ws-recent-empty');await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});
+ await page.locator('#appSearch').fill('');await page.locator('#wsClearRecent').tap();await page.locator('#wsMenuCard button').filter({hasText:'Clear history'}).tap();await visible(page,'.ws-recent-empty');await closePanel();
  await page.locator('#launch').tap();await visible(page,'#sheet');await page.locator('#sheet [data-theme="neural"]').tap();assert.equal(await page.locator('html').getAttribute('data-theme'),'neural');await page.locator('#close').tap();
  await page.waitForTimeout(300);
  // Every transition choice must be selectable, persistent, and move to the next page.
- await page.locator('#workspaceSettings').tap();
+ await enterSettings();await category('transitions');
  await page.locator('#wsSpeed [data-value="fast"]').tap();
- for(const style of ['fade','zoom','depth','slide']){
+ for(const style of ['fade','zoom','depth','cube','stack','flip','carousel','parallax','slide']){
    await page.locator('#wsTransition [data-value="'+style+'"]').tap();
    assert.equal(await page.locator('html').getAttribute('data-ws-transition'),style);
  }
  await page.locator('#wsAssistant [data-value="system"]').tap();
- await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});
+ await closePanel();
  await page.locator('#launch').tap();assert.equal(await page.evaluate(()=>window.__systemAssistantCalls),1);assert.equal(await page.locator('#app').evaluate(el=>el.classList.contains('open')),false);
  // Downward gesture at the top of the drawer should close it, not launch an app.
- await page.locator('#appsTile').tap();await page.waitForTimeout(200);
+ await enterSettings();await category('folders');await page.locator('#deskAllApps').tap();await page.waitForTimeout(200);
  const header=await boxCenter(page.locator('.drawer-head'));await touch('touchStart',header.x,header.y);
  for(let i=1;i<=7;i++)await touch('touchMove',header.x,header.y+i*16);
  await touch('touchEnd');await page.locator('#drawer').waitFor({state:'hidden'});
- await page.locator('#workspaceSettings').tap();await page.locator('#wsAssistant [data-value="hydra"]').tap();await page.locator('#wsTransition [data-value="fade"]').tap();await page.locator('#drawerClose').tap();await page.locator('#drawer').waitFor({state:'hidden'});
- await page.locator('#wsNext').tap();await page.waitForTimeout(240);assert.match(await page.locator('#wsDots [aria-current=true]').getAttribute('aria-label'),/App page 2 /);
- await page.locator('#wsPrev').tap();await page.waitForTimeout(240);await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-ws-transition'),'fade');
+ await enterSettings();await category('transitions');await page.locator('#wsAssistant [data-value="hydra"]').tap();await page.locator('#wsTransition [data-value="fade"]').tap();await closePanel();
+ await page.locator('#wsDots button').nth(1).tap();await page.waitForTimeout(240);assert.match(await page.locator('#wsDots [aria-current=true]').getAttribute('aria-label'),/App page 2 /);
+ await page.locator('#wsDots button').first().tap();await page.waitForTimeout(240);await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('html').getAttribute('data-ws-transition'),'fade');
  await page.locator('#launch').tap();await visible(page,'#sheet');await page.locator('#close').tap();
  await page.waitForTimeout(250);
  for(const size of [{width:390,height:844},{width:360,height:640},{width:320,height:600}]){
-  await page.setViewportSize(size);await page.waitForTimeout(120);const bounds=await page.evaluate(()=>{const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,center:b.top+b.height/2}};return {prev:r('wsPrev'),next:r('wsNext'),dock:r('wsDock'),grid:r('wsViewport'),width:innerWidth,height:innerHeight}});assert(Math.abs(bounds.prev.center-bounds.next.center)<1,'arrows not aligned');assert(bounds.prev.left>=0&&bounds.next.right<=size.width+1,'pagination clipped');assert(bounds.grid.bottom<=bounds.dock.top+1,'apps overlap dock');assert(bounds.dock.bottom<=size.height+1,'dock outside viewport');}
- await noGhost(page);assert.deepEqual(errors,[]);console.log('PASS: touch swipe, drag refresh, reorder, pin, touch cancellation, custom settings, persistence, recent dedupe/search/clear, assistant, and responsive bounds');
+  await page.setViewportSize(size);await page.waitForTimeout(120);const bounds=await page.evaluate(()=>{const r=id=>{const b=document.getElementById(id).getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,center:b.top+b.height/2}};return {prev:r('wsDots'),next:r('wsDots'),dock:r('wsDock'),grid:r('wsViewport'),width:innerWidth,height:innerHeight}});assert(Math.abs(bounds.prev.center-bounds.next.center)<1,'arrows not aligned');assert(bounds.prev.left>=0&&bounds.next.right<=size.width+1,'pagination clipped');assert(bounds.grid.bottom<=bounds.dock.top+1,'apps overlap dock');assert(bounds.dock.bottom<=size.height+1,'dock outside viewport');}
+ await noGhost(page);
+ assert.equal(await page.locator('#workspaceSettings').isVisible(),false);assert.equal(await page.locator('#wsEdit').isVisible(),false);
+ await enterSettings();await category('clock');await page.locator('#deskClockStyle [data-value="analog"]').tap();await page.locator('#deskColorSwatches [data-color="#ff5168"]').tap();await closePanel();assert.equal(await page.locator('#deskClockFace svg').count(),1);
+ await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('#deskClockFace svg').count(),1);
+ const cp=await boxCenter(page.locator('#desktopClock'));await touch('touchStart',cp.x,cp.y);await page.waitForTimeout(450);await touch('touchEnd');await visible(page,'#deskEditBar');
+ await page.locator('#wsGrid .ws-app').nth(0).tap();await page.locator('#wsGrid .ws-app').nth(1).tap();await page.locator('#deskFolder').tap();await visible(page,'#wsMenuCard .desk-folder-grid');assert.equal(await page.locator('.desk-folder-grid button').count(),2);
+ await page.locator('#wsMenuCard button').filter({hasText:'Done'}).tap();await page.locator('#deskDone').tap();await page.reload();await anyVisible(page,'#wsGrid .ws-app');assert.equal(await page.locator('#wsGrid .desk-folder-icon').count(),1);
+ assert.deepEqual(errors,[]);console.log('PASS: touch swipe, drag refresh, reorder, pin, touch cancellation, custom settings, persistence, recent dedupe/search/clear, assistant, and responsive bounds');
  await context.close();
  }finally{await browser.close();server.close()}
 }

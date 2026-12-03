@@ -114,6 +114,13 @@ class MainActivity : Activity() {
         @JavascriptInterface fun loadApps() = runOnUiThread { listApps() }
         @JavascriptInterface fun launchApp(id:String) = runOnUiThread { if(!launch(id)) js("window.hydraNotice('App could not be opened')") }
         @JavascriptInterface fun recent(): String = prefs.getString("recent","[]") ?: "[]"
+        @JavascriptInterface fun uninstallApp(id:String) = runOnUiThread {
+            try {
+                val component=ComponentName.unflattenFromString(id) ?: error("Invalid app")
+                if(component.packageName == packageName || apps().none { it.componentName == component }) error("App unavailable")
+                startActivity(Intent(Intent.ACTION_DELETE, android.net.Uri.fromParts("package", component.packageName, null)))
+            } catch(e: Exception) { js("window.hydraNotice('Uninstall unavailable for this app')") }
+        }
         @JavascriptInterface fun clearRecent() = runOnUiThread { prefs.edit().remove("recent").apply(); js("window.hydraRecentCleared?.()") }
         @JavascriptInterface fun appInfo(id:String) = runOnUiThread {
             try {
