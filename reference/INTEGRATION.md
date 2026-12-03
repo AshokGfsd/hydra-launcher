@@ -1,0 +1,7 @@
+# AURA exact launcher integration
+
+Reference: reference/AURA-Launcher.html, Git blob 898a1a8439424ca2e9079efce8fc88893f631a9f. Runtime index.html uses the same blob, without edits. CI compares the exact bytes. Android-only behavior is implemented separately in aura-android.js and the existing native bridge.
+
+Implemented integration: installed app catalog, actual app launch/info/uninstall intent, native widget picker and placement, voice recognition and local TTS, device battery/storage/memory, gallery wallpaper picker, document backup import/export, Android back/home and system settings routes.
+
+Known differences: actual installed icons replace demo icons; native system bars replace simulated bars; external Google Fonts are blocked by the existing offline WebView, so fallback fonts are used. Demo weather remains explicitly labelled. Notification counts are not collected; the original notification badge setting cannot provide real counts. Quick settings open Android settings rather than pretending to change restricted toggles. The lock screen is only the supplied visual overlay, not a secure system lock. Provider widget resize limits and real touch behavior require device verification. Original assistant is local demo logic, not a connected HYDRA backend. Backup import is intentionally validated and does not restore native widget IDs or PINs; old HYDRA layout uses a separate preference key. Full feature-by-feature and pixel parity testing is pending. Existing signing key and application ID are preserved. No merge to main.

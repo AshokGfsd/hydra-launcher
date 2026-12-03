@@ -1,7 +1,7 @@
 name: Android debug APK
 on:
   push:
-    branches: [main]
+    branches: [main, feature/aura-exact-launcher]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,8 +34,10 @@ jobs:
           npx playwright install chromium
       - name: Workspace mobile interaction regression
         run: |
-          node --check tests/workspace.cjs
-          node tests/workspace.cjs
+          git hash-object app/src/main/assets/index.html | grep -Fx 898a1a8439424ca2e9079efce8fc88893f631a9f
+          cmp reference/AURA-Launcher.html app/src/main/assets/index.html
+          node --check app/src/main/assets/aura-android.js
+          node tests/aura-parity.cjs
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'

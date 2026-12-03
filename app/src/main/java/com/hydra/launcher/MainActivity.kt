@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     private val desktopWidgetRequest=61
     private var desktopActive=false
     private var pendingDesktopWidget=0
+    private var pendingBackup:String?=null
+    private val backupRequest=71
     private inner class DesktopWidgetFrame(val widgetId:Int,val widget:android.appwidget.AppWidgetHostView):FrameLayout(this@MainActivity) {
         var editMode=false
         private var downX=0f
@@ -151,7 +153,7 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.toString() != assetUrl
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     if (request.url.toString() == assetUrl) null else WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-                override fun onPageFinished(view: WebView, url: String) { if (url == assetUrl) { ready = true; js("window.hydraRefreshHome?.();window.hydraRefreshWidgets?.()");sendPendingWidget() } }
+                override fun onPageFinished(view: WebView, url: String) { if (url == assetUrl) { ready = true; js(assets.open("aura-android.js").bufferedReader().use { it.readText() });js("window.hydraRefreshHome?.();window.hydraRefreshWidgets?.()");sendPendingWidget() } }
             }
         }
         val root = FrameLayout(this)
@@ -256,6 +258,40 @@ class MainActivity : Activity() {
         }
     }
     inner class Bridge {
+        @JavascriptInterface fun deviceState():String {
+            val battery=registerReceiver(null,android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level=battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1)?:-1
+            val scale=battery?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,100)?:100
+            val status=battery?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1)?:-1
+            val mem=android.app.ActivityManager.MemoryInfo()
+            getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(mem)
+            val storage=android.os.StatFs(filesDir.absolutePath)
+            return JSONObject().put("battery",if(level>=0&&scale>0)level*100/scale else -1).put("charging",status==android.os.BatteryManager.BATTERY_STATUS_CHARGING||status==android.os.BatteryManager.BATTERY_STATUS_FULL).put("model",Build.MODEL).put("memory",mem.totalMem).put("storage",storage.totalBytes).toString()
+        }
+        @JavascriptInterface fun openQuickSetting(key:String) = runOnUiThread {
+            val action=when(key){
+                "wifi" -> Settings.ACTION_WIFI_SETTINGS
+                "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+                "dnd" -> Settings.ACTION_SOUND_SETTINGS
+                "flash" -> Settings.ACTION_SETTINGS
+                else -> return@runOnUiThread
+            }
+            try{startActivity(Intent(action))}catch(e:Exception){js("window.hydraNotice('Setting unavailable on this device')")}
+        }
+        @JavascriptInterface fun exportAuraBackup(data:String) = runOnUiThread {
+            if(data.length>4000000)return@runOnUiThread
+            pendingBackup=data
+            try{startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"aura-launcher-backup.json"),backupRequest)}
+            catch(e:Exception){pendingBackup=null;js("window.hydraNotice('Backup destination unavailable')")}
+        }
+        @JavascriptInterface fun importAuraBackup() = runOnUiThread {
+            try{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"),72)}
+            catch(e:Exception){js("window.hydraNotice('Backup picker unavailable')")}
+        }
+        @JavascriptInterface fun speakAura(text:String) = runOnUiThread {
+            if(ttsReady&&text.length<=1000)tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"aura-response")
+        }
+
         @JavascriptInterface fun pickDesktopWidget(theme:String) = runOnUiThread {
             hideDesktopWidgets()
             startActivityForResult(Intent(this@MainActivity,WidgetActivity::class.java).putExtra("theme",theme.take(12)).putExtra("desktopPick",true),desktopWidgetRequest)
@@ -385,6 +421,25 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==backupRequest){
+            val content=pendingBackup;pendingBackup=null
+            if(resultCode==RESULT_OK&&content!=null)data?.data?.let { uri ->
+                worker.execute{
+                    val ok=runCatching{contentResolver.openOutputStream(uri)?.use{it.write(content.toByteArray(Charsets.UTF_8))}?:error("No output")}.isSuccess
+                    runOnUiThread{js("window.hydraNotice("+quote(if(ok)"Backup exported" else "Backup export failed")+")")}
+                }
+            };return
+        }
+        if(requestCode==72){
+            if(resultCode==RESULT_OK)data?.data?.let{uri->worker.execute{
+                val content=runCatching{contentResolver.openInputStream(uri)?.use{stream->
+                    val out=ByteArrayOutputStream();val buffer=ByteArray(8192)
+                    while(true){val n=stream.read(buffer);if(n<0)break;require(out.size()+n<=4000000);out.write(buffer,0,n)}
+                    out.toString("UTF-8")
+                }}.getOrNull()
+                runOnUiThread{if(content!=null)js("window.auraImportBackup?.("+quote(content)+")") else js("window.hydraNotice('Invalid backup file')")}
+            }};return
+        }
         if(requestCode==desktopWidgetRequest) { if(resultCode==RESULT_OK) { pendingDesktopWidget=data?.getIntExtra("desktopWidgetId",0)?:0;sendPendingWidget() };return }
         if(requestCode==wallpaperRequest && resultCode==RESULT_OK) { data?.data?.let { importWallpaper(it) }; return }
         if(requestCode==voiceRequest) { val text=if(resultCode==RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty() else ""; js("window.hydraVoice(${quote(text)},${quote(if(text.isBlank()) "No speech received" else "")})") }
