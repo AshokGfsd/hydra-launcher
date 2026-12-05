@@ -27,6 +27,10 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.widget.TextView
+import java.io.ByteArrayInputStream
+import java.util.concurrent.Executors
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -46,6 +50,12 @@ class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private var pageReady = false
+    private var foreground = false
+    private var destroyed = false
+    private var pendingRefresh = false
+    private var lastBattery: Pair<Int, Boolean>? = null
+    private var startupView: View? = null
+    private val worker = Executors.newSingleThreadExecutor()
     private var insetTop = 0
     private var insetBottom = 0
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -63,11 +73,18 @@ class MainActivity : Activity() {
     }
 
     private val refreshApps = Runnable {
-        repo.invalidate()
-        Thread {
-            repo.json() // rebuild off the UI thread so the JS call below is instant
-            runOnUiThread { js("window.__nativeAppsChanged&&window.__nativeAppsChanged()") }
-        }.start()
+        if (destroyed) return@Runnable
+        worker.execute {
+            repo.invalidate()
+            runCatching { repo.json() }.onSuccess {
+                ui.post {
+                    if (!destroyed) {
+                        pendingRefresh = true
+                        deliverRefresh()
+                    }
+                }
+            }
+        }
     }
 
     // ───────────────────────────── lifecycle ─────────────────────────────
@@ -75,7 +92,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repo = AppRepository(applicationContext)
-        Thread { repo.json() }.start() // warm the app/icon cache while the WebView starts up
 
         setupWindow()
         root = FrameLayout(this)
@@ -85,7 +101,28 @@ class MainActivity : Activity() {
         setupInsets()
         setupWebView()
         registerReceivers()
-        web.loadUrl(PAGE)
+        val splash = TextView(this).apply {
+            text = "HYDRA"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0A1226"))
+            gravity = android.view.Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        startupView = splash
+        root.addView(splash, FrameLayout.LayoutParams(-1, -1))
+        worker.execute {
+            val ready = runCatching { repo.json() }.isSuccess
+            ui.post {
+                if (!destroyed) {
+                    if (ready) web.loadUrl(PAGE)
+                    else {
+                        splash.text = "Unable to load apps. Tap to retry."
+                        splash.setOnClickListener { recreate() }
+                    }
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -102,7 +139,36 @@ class MainActivity : Activity() {
         js("window.__nativeBack&&window.__nativeBack()")
     }
 
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        if (::web.isInitialized) {
+            web.onResume()
+            web.resumeTimers()
+            js("window.__nativeForeground&&window.__nativeForeground(true)")
+            deliverRefresh()
+            pushBattery(null)
+        }
+    }
+
+    override fun onPause() {
+        foreground = false
+        js("window.__nativeForeground&&window.__nativeForeground(false)")
+        if (::web.isInitialized) { web.onPause(); web.pauseTimers() }
+        super.onPause()
+    }
+
+    private fun deliverRefresh() {
+        if (pageReady && foreground && pendingRefresh) {
+            pendingRefresh = false
+            js("window.__nativeAppsChanged&&window.__nativeAppsChanged()")
+        }
+    }
+
     override fun onDestroy() {
+        destroyed = true
+        pageReady = false
+        worker.shutdownNow()
         ui.removeCallbacksAndMessages(null)
         try {
             unregisterReceiver(packageReceiver)
@@ -110,6 +176,9 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             // already unregistered
         }
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
+        web.removeJavascriptInterface("AuraNative")
         root.removeAllViews()
         web.destroy()
         super.onDestroy()
@@ -179,6 +248,9 @@ class MainActivity : Activity() {
             javaScriptEnabled = true
             domStorageEnabled = true // layout and settings are saved in localStorage
             allowContentAccess = false
+            allowFileAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
             mediaPlaybackRequiresUserGesture = true
             setSupportZoom(false)
             builtInZoomControls = false
@@ -190,14 +262,28 @@ class MainActivity : Activity() {
 
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (url != PAGE || destroyed) return
                 pageReady = true
+                startupView?.let { root.removeView(it) }
+                startupView = null
                 pushInsets()
+                lastBattery = null
                 pushBattery(null)
+                js("window.__nativeForeground&&window.__nativeForeground($foreground)")
+                deliverRefresh()
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                if (uri.scheme == "https" && uri.host == "hydra-icons.invalid") return repo.iconResponse(uri)
+                if (uri.toString() == PAGE || uri.scheme == "data" || uri.scheme == "blob") return null
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return true
-                if (uri.scheme == "file") return false
+                if (uri.toString() == PAGE) return false
+                if (uri.scheme !in listOf("http", "https")) return true
                 // Never navigate the launcher page away; open links in the browser instead.
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -255,7 +341,7 @@ class MainActivity : Activity() {
     // ───────────────────────────── talking to the page ─────────────────────────────
 
     private fun js(code: String) {
-        if (!pageReady) return
+        if (!pageReady || destroyed) return
         web.evaluateJavascript(code, null)
     }
 
@@ -270,7 +356,10 @@ class MainActivity : Activity() {
     }
 
     private fun pushBattery(i: Intent?) {
-        val (level, charging) = readBattery(i)
+        val state = readBattery(i)
+        if (!pageReady || !foreground || state == lastBattery) return
+        lastBattery = state
+        val (level, charging) = state
         js("window.__nativeBattery&&window.__nativeBattery($level,$charging)")
     }
 

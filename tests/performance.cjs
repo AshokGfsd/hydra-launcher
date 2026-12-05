@@ -1,0 +1,50 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const http=require('node:http');
+const path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../app/src/main/assets/index.html'));
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2YQAAAAASUVORK5CYII=','base64');
+const server=http.createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html; charset=utf-8'});res.end(html)});
+(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true});try{
+ const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ let icons=0;await page.route('https://hydra-icons.invalid/**',r=>{icons++;return r.fulfill({status:200,contentType:'image/png',body:png})});
+ await page.addInitScript(()=>{
+   const apps=Array.from({length:220},(_,i)=>({id:'com.test.app'+i,n:'App '+String(i).padStart(3,'0'),cat:'Other',c1:'#4188aa',c2:'#193247',icon:'https://hydra-icons.invalid/icon/com.test.app'+i+'?v=1'}));
+   window.mockCatalog=JSON.stringify({apps,roles:{dial:apps[0].id,sms:apps[1].id,browser:apps[2].id,camera:apps[3].id}});window.launches=[];
+   window.AuraNative={getApps:()=>window.mockCatalog,battery:()=>JSON.stringify({level:60,charging:false}),launch:id=>launches.push(id),info:()=>{},uninstall:()=>{},vibrate:()=>{},hasSpeech:()=>false,saveFile:()=>''};
+ });
+ await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.__launcher?.metrics);
+ assert.equal(await page.evaluate(()=>__launcher.S.installed.length),222);
+ assert(icons<100,'Startup must not fetch every app icon');
+ await page.evaluate(()=>{const L=__launcher;for(let i=0;i<45;i++)L.S.pages.push({id:'p'+i,items:[{id:'item'+i,t:'app',a:'com.test.app'+i,x:0,y:0,w:1,h:1}]});L.renderHome()});
+ assert.equal(await page.evaluate(()=>__launcher.metrics().total),47);
+ assert((await page.evaluate(()=>__launcher.metrics().mounted))<=3);
+ await page.evaluate(()=>__launcher.goPage(30,false));
+ assert((await page.evaluate(()=>__launcher.metrics().mounted))<=3);
+ assert(await page.locator('.pg .grid[data-page="30"] .it').count());
+ const saved=await page.evaluate(()=>JSON.stringify(__launcher.S.pages));
+ await page.evaluate(()=>window.__nativeAppsChanged());
+ assert.equal(await page.evaluate(()=>JSON.stringify(__launcher.S.pages)),saved);
+ for(const fx of ['slide','fade','cube','stack','parallax','none']) {
+   await page.evaluate(fx=>{__launcher.S.set.fx=fx;__launcher.goPage(29,false);__launcher.goPage(30,true)},fx);
+   await page.waitForTimeout(480);
+   assert((await page.evaluate(()=>__launcher.metrics().mounted))<=4);
+ }
+ await page.evaluate(()=>{__launcher.goHome();__launcher.openDrawer()});
+ await page.waitForTimeout(500);
+ assert((await page.locator('.drawer .it').count())>=220);
+ await page.evaluate(()=>__launcher.goHome());await page.evaluate(()=>__launcher.openSettings('others'));
+ await page.getByRole('button',{name:'Speed',exact:true}).click();
+ assert.equal(await page.evaluate(()=>__launcher.metrics().mode),'speed');
+ await page.evaluate(()=>__launcher.goHome());await page.evaluate(()=>window.__nativeForeground(false));
+ const frames=await page.evaluate(()=>__launcher.metrics().frames);await page.waitForTimeout(350);
+ assert.equal(await page.evaluate(()=>__launcher.metrics().running),false);
+ assert.equal(await page.evaluate(()=>__launcher.metrics().frames),frames);
+ await page.evaluate(()=>window.__nativeForeground(true));assert(await page.evaluate(()=>__launcher.metrics().running));
+ await page.evaluate(()=>__launcher.openSearch());await page.waitForTimeout(200);
+ await page.evaluate(()=>__launcher.goHome());
+ assert.deepEqual(errors,[]);
+ console.log('PASS: 220-app catalog, lazy icons, 47-page bounded mounting, page transitions, stable layout on catalog refresh, drawer, performance settings, and foreground suspension.');
+}finally{await browser.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exitCode=1});

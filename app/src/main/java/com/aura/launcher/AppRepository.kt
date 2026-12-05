@@ -13,14 +13,16 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import android.util.Base64
+import android.util.LruCache
+import android.webkit.WebResourceResponse
+import java.io.ByteArrayInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 /**
- * Reads the apps installed on the phone and turns them into one JSON document for the web UI:
+ * Reads app metadata without decoding icons. Versioned local image requests decode icons on demand:
  *   { "apps": [ { id, n, cat, c1, c2, icon } ], "roles": { dial, sms, browser, camera } }
  *
  * Icons are rendered full-bleed (no system mask) so the UI can apply the user's chosen icon shape.
@@ -28,8 +30,32 @@ import java.util.Locale
  */
 class AppRepository(private val ctx: Context) {
 
-    @Volatile
-    private var cached: String? = null
+    @Volatile private var cached: String? = null
+    private data class IconSource(val info: ResolveInfo, val version: Long)
+    @Volatile private var sources: Map<String, IconSource> = emptyMap()
+    private val icons = object : LruCache<String, ByteArray>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
+    fun iconResponse(uri: Uri): WebResourceResponse {
+        val pkg = uri.pathSegments.getOrNull(1).orEmpty()
+        val source = sources[pkg]
+        if (source == null || uri.pathSegments.size != 2 || uri.pathSegments[0] != "icon" || uri.getQueryParameter("v") != source.version.toString()) {
+            return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+        val key = pkg + ":" + source.version
+        val bytes = synchronized(icons) {
+            icons.get(key) ?: runCatching {
+                val bitmap = render(source.info.loadIcon(ctx.packageManager))
+                try {
+                    val out = ByteArrayOutputStream()
+                    bitmap.compress(webp(), 88, out)
+                    out.toByteArray().also { icons.put(key, it) }
+                } finally { bitmap.recycle() }
+            }.getOrNull()
+        }
+        return if (bytes == null) WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        else WebResourceResponse("image/webp", null, 200, "OK", mapOf("Cache-Control" to "public, max-age=86400"), ByteArrayInputStream(bytes))
+    }
 
     @Synchronized
     fun json(): String {
@@ -53,24 +79,25 @@ class AppRepository(private val ctx: Context) {
 
         val seen = HashSet<String>()
         val apps = JSONArray()
+        val nextSources = HashMap<String, IconSource>()
         for (ri in sorted) {
             val ai = ri.activityInfo ?: continue
             val pkg = ai.packageName ?: continue
             if (pkg == ctx.packageName || !seen.add(pkg)) continue
             try {
                 val label = ri.loadLabel(pm).toString().ifBlank { pkg }
-                val icon = ri.loadIcon(pm)
-                val bmp = render(icon)
-                val avg = avgColor(bmp)
+                val version = runCatching { pm.getPackageInfo(pkg, 0).lastUpdateTime }.getOrDefault(0L)
+                nextSources[pkg] = IconSource(ri, version)
+                val hue = (pkg.hashCode().toLong() and 0xffffffffL).rem(360).toFloat()
+                val avg = Color.HSVToColor(floatArrayOf(hue, .48f, .72f))
                 val o = JSONObject()
                 o.put("id", pkg)
                 o.put("n", label)
                 o.put("cat", category(ai.applicationInfo))
                 o.put("c1", hex(shade(avg, 1.25f)))
                 o.put("c2", hex(shade(avg, 0.7f)))
-                o.put("icon", "data:image/webp;base64," + encode(bmp))
+                o.put("icon", "https://hydra-icons.invalid/icon/$pkg?v=$version")
                 apps.put(o)
-                bmp.recycle()
             } catch (e: Exception) {
                 // One broken icon must never hide the whole app list.
             }
@@ -85,6 +112,7 @@ class AppRepository(private val ctx: Context) {
         )
         putRole(roles, "camera", Intent(MediaStore.ACTION_IMAGE_CAPTURE), seen)
 
+        sources = nextSources.toMap()
         return JSONObject().put("apps", apps).put("roles", roles).toString()
     }
 
@@ -169,12 +197,6 @@ class AppRepository(private val ctx: Context) {
     @Suppress("DEPRECATION")
     private fun webp(): Bitmap.CompressFormat =
         if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
-
-    private fun encode(b: Bitmap): String {
-        val out = ByteArrayOutputStream()
-        b.compress(webp(), 92, out)
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-    }
 
     // ───────────────────────────── helpers ─────────────────────────────
 

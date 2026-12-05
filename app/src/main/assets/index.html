@@ -647,7 +647,15 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 .native,.native *{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 
 </style>
-</head>
+<style id="hydra-performance">
+#device[data-perf="balanced"] .dock,#device[data-perf="balanced"] .drawer,#device[data-perf="balanced"] .f-card,#device[data-perf="balanced"] .menu,#device[data-perf="balanced"] .edit-bar,#device[data-perf="balanced"] .sel-bar{-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#device[data-perf="speed"] *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+#device[data-perf="speed"] .wall-img.live::before{animation:none}
+#device[data-perf="speed"] .wall-img{filter:none!important}
+#device.suspended *,#device.suspended *::before,#device.suspended *::after{animation-play-state:paused!important}
+#device[data-perf="balanced"].dragging .dock,#device[data-perf="balanced"].dragging .wdg,#device[data-perf="balanced"].dragging .edit-bar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.pg{will-change:auto}
+</style></head>
 <body>
 <div class="stage">
   <div class="device" id="device" data-state="idle">
@@ -762,7 +770,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
+const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const TAU = Math.PI * 2;
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -847,7 +855,9 @@ class Orb {
   resize() {
     const w = this.cv.clientWidth, h = this.cv.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, S?.set.performance === 'quality' ? 2 : this.mini ? 1.25 : 1.5);
+    if (this.w === w && this.h === h && this.dpr === dpr) return;
+    this.dpr = dpr;
     this.w = w; this.h = h; this.cx = w / 2; this.cy = h / 2;
     this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -856,7 +866,7 @@ class Orb {
   }
 
   setState(s) { this.state = s; this.pulse(); }
-  pulse() { this.pulses.push(this.t); }
+  pulse() { this.pulses.push(this.t); if (this.pulses.length > 8) this.pulses.shift(); }
   drag(dx, dy, dts) {
     const k = 0.011;
     this.rotY += dx * k; this.rotX += dy * k;
@@ -1240,7 +1250,7 @@ const DEF = {
   wBlur: 0, wDim: .16, wScroll: true,
   dockOn: true, dockN: 5, dockIsz: 52, dockLabels: false, dockOp: .3, dockBlur: true, dockR: 30,
   lock: false, autoArr: false, autoAdd: true, fScroll: 'v', fBg: '#121a2c', fOp: .62, infinite: false, zero: false, badges: true, haptic: true, speed: 1,
-  emptyFolder: 'auto', autoPage: true,
+  emptyFolder: 'auto', autoPage: true, performance: 'balanced',
   gest: { up: 'drawer', down: 'search', dbl: 'none', two_up: 'aura', two_down: 'none', pinch_in: 'edit', pinch_out: 'none', rot_cw: 'none', rot_ccw: 'none' },
   search: { apps: true, contacts: true, audio: true, settings: true, themes: true, widgets: true, shortcuts: true },
   theme: 'midnight', custom: clone(THEMES.custom),
@@ -1278,6 +1288,7 @@ function validate(s) {
   s.set.wall = Object.assign({}, DEF.wall, s.set.wall || {});
   s.set.custom = Object.assign({}, THEMES.custom, s.set.custom || {});
   if (!THEMES[s.set.theme]) s.set.theme = DEF.theme;
+  if (!['speed','balanced','quality'].includes(s.set.performance)) s.set.performance = 'balanced';
   for (const k of ['installed', 'hidden', 'recentW', 'recentQ']) if (!Array.isArray(s[k])) s[k] = d[k];
   for (const k of ['instAt', 'recent', 'ws', 'perms', 'quick']) if (!s[k] || typeof s[k] !== 'object') s[k] = d[k];
   if (typeof s.notes !== 'string') s.notes = '';
@@ -1297,7 +1308,8 @@ function load() {
   S = defaultState();
 }
 let saveT = 0;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { store.set(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full. Export a backup in Settings.'); } }, 250); }
+function flushSave() { if (!saveT) return; clearTimeout(saveT); saveT = 0; try { store.set(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full. Export a backup in Settings.'); } }
+function save() { clearTimeout(saveT); saveT = setTimeout(flushSave, 250); }
 const LAYOUT_KEYS = ['pages', 'dock', 'defPage', 'installed', 'hidden'];
 const snap = () => JSON.stringify(Object.fromEntries(LAYOUT_KEYS.map(k => [k, S[k]])));
 function pushUndo(label) { undoStack.push({ label, s: snap() }); if (undoStack.length > 40) undoStack.shift(); }
@@ -1310,6 +1322,7 @@ function undo() {
    Only active inside the Kotlin app (it injects window.AuraNative). In a normal browser NB is null
    and the launcher runs exactly as the web demo with its built-in sample apps. */
 const NB = window.AuraNative || null;
+let nativeCatalogRaw = '', catalogEpoch = 0, nativeForeground = true;
 const NATIVE = NB ? {
   roles: {}, speechCb: null,
   launch(id) { try { NB.launch(id); } catch (e) { toast('Could not open this app'); } },
@@ -1320,6 +1333,7 @@ const NATIVE = NB ? {
 } : null;
 
 function nativeApply(data) {
+  catalogEpoch++;
   const keep = APPS.filter(a => a.id === 'aura' || a.id === 'settings');
   keep.forEach(a => { if (a.id === 'settings') a.n = 'AURA Settings'; a.installed = true; });
   const apps = (data.apps || []).map(a => ({ id: a.id, n: a.n, g: 'grid', c: [a.c1, a.c2], cat: a.cat || 'Other', sc: [], badge: 0, installed: true, icon: a.icon, native: true }));
@@ -1342,7 +1356,7 @@ function nativeDefault() {
 }
 function nativeSync() {
   if (!NATIVE || !S) return;
-  let data; try { data = JSON.parse(NB.getApps()); } catch (e) { return; }
+  let data; try { const raw = NB.getApps(); if (raw === nativeCatalogRaw) return; data = JSON.parse(raw); nativeCatalogRaw = raw; } catch (e) { return; }
   const before = new Set(APPS.map(a => a.id));
   nativeApply(data);
   const added = APPS.filter(a => !before.has(a.id)), now = Date.now();
@@ -1353,11 +1367,12 @@ function nativeSync() {
   if (added.length === 1) toast(added[0].n + ' installed');
 }
 if (NATIVE) {
-  try { nativeApply(JSON.parse(NB.getApps())); } catch (e) { console.warn('native apps failed', e); }
+  try { nativeCatalogRaw = NB.getApps(); nativeApply(JSON.parse(nativeCatalogRaw)); } catch (e) { console.warn('native apps failed', e); }
   window.__setInsets = (t, b) => { const s = document.documentElement.style; s.setProperty('--safe-t', t + 'px'); s.setProperty('--safe-b', b + 'px'); };
   window.__nativeBack = () => back();
   window.__nativeHome = () => goHome();
-  window.__nativeAppsChanged = () => nativeSync();
+  window.__nativeAppsChanged = () => { if (G1 || drag || multi) { catalogPending = true; return; } nativeSync(); };
+  window.__nativeForeground = on => { nativeForeground = !!on; dev.classList.toggle('suspended', !on); if (!on) { flushSave(); stopVisualLoop(); } else { layoutWidth = 0; layoutPages(); tickClocks(); startVisualLoop(); } };
   window.__nativeSpeech = t => { const cb = NATIVE.speechCb; NATIVE.speechCb = null; cb && cb(t); };
 }
 
@@ -1510,7 +1525,7 @@ function applyTheme() {
   const t = themeVars(), st = dev.style, [r, g, b] = hex2rgb(t.bg);
   const light = lum(t.bg) > .4;
   st.setProperty('--bgrgb', r + ',' + g + ',' + b); st.setProperty('--pri', t.pri); st.setProperty('--acc', t.acc); st.setProperty('--bg', t.bg); st.setProperty('--txt', t.txt);
-  st.setProperty('--rad', t.rad + 'px'); st.setProperty('--blur', t.blur + 'px');
+  st.setProperty('--rad', t.rad + 'px'); st.setProperty('--blur', (perfMode() === 'quality' ? t.blur : perfMode() === 'speed' ? 0 : Math.min(t.blur,12)) + 'px');
   st.setProperty('--surf', `rgba(${r},${g},${b},${t.trans})`);
   st.setProperty('--surf2', light ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.07)');
   st.setProperty('--surf3', light ? 'rgba(0,0,0,.11)' : 'rgba(255,255,255,.13)');
@@ -1522,7 +1537,7 @@ function applyTheme() {
   const meta = $('meta[name=theme-color]'); if (meta) meta.content = t.bg;
 }
 function applyLook() {
-  const s = S.set, st = dev.style, wi = wallInfo();
+  const s = S.set, st = dev.style, wi = wallInfo(); dev.dataset.perf = perfMode();
   st.setProperty('--cols', s.cols); st.setProperty('--rows', s.rows);
   st.setProperty('--isz', s.isz + 'px'); st.setProperty('--lsz', s.lsz + 'px');
   st.setProperty('--gx', s.gx + 'px'); st.setProperty('--gy', s.gy + 'px');
@@ -1550,6 +1565,8 @@ function applyLook() {
 
 /* ───────── views / pager ───────── */
 let pos = 0, pageEls = [], posRaf = 0, editing = false, selMode = false, selected = new Set();
+let mountedPages = new Set(), activeIndicator = -1, layoutWidth = 0, catalogPending = false, pageGeneration = 0;
+function perfMode() { return S?.set.performance || 'balanced'; }
 const zeroOff = () => (S.set.zero ? 1 : 0);
 const views = () => (S.set.zero ? [{ z: 1 }] : []).concat(S.pages.map((p, i) => ({ p, i })));
 const homeView = () => S.defPage + zeroOff();
@@ -1571,19 +1588,46 @@ function fxFor(p, fx, W) {
   }
   return { t, o, z, org };
 }
+function pageDistance(i, n) {
+  let p = i - pos;
+  if (S.set.infinite && n > 2) p = ((p + n / 2) % n + n) % n - n / 2;
+  return p;
+}
+function renderPageContent(i) {
+  const pe = pageEls[i], v = pe?._view;
+  if (!v || pe._mounted) return false;
+  const content = v.z ? h('div', { class: 'zero-pg' }, buildZero()) : h('div', { class: 'grid', data: { page: v.i } }, v.p.items.map(it => itemEl(it, 'page')));
+  pe.replaceChildren(content); pe._mounted = true; mountedPages.add(i);
+  return true;
+}
 function layoutPages() {
   const n = pageEls.length; if (!n) return;
-  const W = pagesEl.offsetWidth || 390, fx = S.set.fx;
-  pageEls.forEach((pe, i) => {
-    let p = i - pos;
-    if (S.set.infinite && n > 2) p = ((p + n / 2) % n + n) % n - n / 2;
-    if (Math.abs(p) >= 1.001) { pe.style.visibility = 'hidden'; pe.style.pointerEvents = 'none'; return; }
-    const f = fxFor(p, fx, W);
-    pe.style.visibility = 'visible'; pe.style.transform = f.t; pe.style.opacity = f.o; pe.style.zIndex = f.z; pe.style.transformOrigin = f.org;
+  const W = layoutWidth || (layoutWidth = pagesEl.clientWidth || 390), fx = S.set.fx;
+  const next = new Set(), center = Math.floor(pos);
+  for (let offset = -1; offset <= 2; offset++) {
+    let i = center + offset;
+    if (S.set.infinite) i = ((i % n) + n) % n;
+    if (i >= 0 && i < n && Math.abs(pageDistance(i, n)) < 1.51) next.add(i);
+  }
+  let changed = false;
+  for (const i of [...mountedPages]) {
+    if (next.has(i)) continue;
+    const pe = pageEls[i]; if (!pe) continue;
+    pe.style.visibility = 'hidden'; pe.style.pointerEvents = 'none'; pe.style.willChange = 'auto';
+    pe.replaceChildren(); pe._mounted = false; mountedPages.delete(i); changed = true;
+  }
+  for (const i of next) {
+    const pe = pageEls[i], p = pageDistance(i, n);
+    changed = renderPageContent(i) || changed;
+    const visible = Math.abs(p) < 1.001, f = fxFor(p, fx, W);
+    pe.style.visibility = visible ? 'visible' : 'hidden'; pe.style.transform = f.t; pe.style.opacity = f.o; pe.style.zIndex = f.z; pe.style.transformOrigin = f.org;
+    pe.style.willChange = Math.abs(p) > .001 && visible ? 'transform,opacity' : 'auto';
     pe.style.pointerEvents = Math.abs(p) < .5 ? 'auto' : 'none';
-    pe.firstChild.style.setProperty('--px', (fx === 'parallax' ? -p * 38 : 0) + '%');
-  });
-  if (S.set.wScroll && n > 1) wallImg.style.transform = `translateX(${-clamp(pos / (n - 1), 0, 1) * 16.667}%)`;
+    pe.firstChild?.style.setProperty('--px', (fx === 'parallax' ? -p * 38 : 0) + '%');
+  }
+  if (changed) { pageGeneration++; mountOrbs(); tickClocks(); afterRender(); }
+  if (S.set.wScroll && n > 1) wallImg.style.transform = 'translateX(' + (-clamp(pos / (n - 1), 0, 1) * 16.667) + '%)';
+  else wallImg.style.transform = '';
   updateInd();
 }
 function setPos(v) { pos = S.set.infinite ? v : clamp(v, 0, Math.max(0, nViews() - 1)); layoutPages(); }
@@ -1606,13 +1650,14 @@ function goView(i, animate = true) {
   if (animate) animatePos(to, 380); else { pos = to; layoutPages(); settled(); }
 }
 function goPage(pi, animate = true) { goView(pi + zeroOff(), animate); }
-function settled() { tickClocks && tickClocks(); updateEditStrip && editing && updateEditStrip(); }
+function settled() { tickClocks && tickClocks(); updateEditStrip && editing && updateEditStrip(); if (catalogPending && !G1 && !drag && !multi) { catalogPending = false; nativeSync(); } }
 function updateInd() {
   const c = curView();
-  [...indEl.children].forEach((d, i) => d.classList.toggle('on', i === c));
+  if (activeIndicator === c) return;
+  indEl.children[activeIndicator]?.classList.remove('on'); indEl.children[c]?.classList.add('on'); activeIndicator = c;
 }
 function renderInd() {
-  indEl.innerHTML = '';
+  indEl.innerHTML = ''; activeIndicator = -1;
   const vs = views();
   if (vs.length < 2) return;
   vs.forEach((v, i) => indEl.append(h('i', { class: 'dot' + (v.z ? ' zero' : '') + (!v.z && v.i === S.defPage ? ' home' : ''), html: v.z ? svg(G.search, 'i') : (v.i === S.defPage ? svg(G.home, 'i') : '') })));
@@ -1623,9 +1668,9 @@ function renderInd() {
 const badgeOff = new Set();
 function badgeHTML(app) { return S.set.badges && app.badge && !badgeOff.has(app.id) ? `<b class="badge">${app.badge}</b>` : ''; }
 function icoHTML(appId, ov) {
-  const app = APPMAP[appId]; const g = ov?.g || app.g, c = ov?.c || app.c;
+  const app = APPMAP[appId] || { id: appId, n: appId, g: "grid", c: ["#334155","#172033"] }; const g = ov?.g || app.g, c = ov?.c || app.c;
   const img = !!app.icon && !ov;
-  const inner = appId === 'aura' && !ov ? '<canvas class="orbc"></canvas>' : img ? `<img src="${app.icon}" alt="" draggable="false">` : svg(G[g]);
+  const inner = appId === 'aura' && !ov ? '<canvas class="orbc"></canvas>' : img ? `<img src="${esc(app.icon)}" alt="" draggable="false" decoding="async" loading="lazy">` : svg(G[g]);
   return `<div class="ico${img ? ' img' : ''}" style="--c1:${c[0]};--c2:${c[1]}">${inner}${badgeHTML(app)}</div>`;
 }
 const appLabel = it => esc(it.nm || APPMAP[it.a].n);
@@ -1647,21 +1692,16 @@ function itemEl(it, loc) {
   return e;
 }
 function renderPages() {
-  pagesEl.innerHTML = ''; pageEls = [];
-  views().forEach(v => {
-    const pe = h('div', { class: 'pg' });
-    if (v.z) { pe.append(h('div', { class: 'zero-pg' }, buildZero())); }
-    else {
-      const g = h('div', { class: 'grid', data: { page: v.i } });
-      v.p.items.forEach(it => g.append(itemEl(it, 'page')));
-      pe.append(g);
-    }
-    pagesEl.append(pe); pageEls.push(pe);
-  });
+  const vs = views(), fragment = document.createDocumentFragment();
+  pageEls = vs.map(v => { const pe = h('div', { class: 'pg' }); pe._view = v; pe._mounted = false; pe.style.visibility = 'hidden'; pe.style.pointerEvents = 'none'; fragment.append(pe); return pe; });
+  pagesEl.replaceChildren(fragment); mountedPages = new Set(); pageGeneration++; layoutWidth = 0;
 }
+let dockSignature = '';
 function renderDock() {
-  dockEl.innerHTML = '';
-  S.dock.forEach(it => dockEl.append(itemEl(it, 'dock')));
+  const signature = JSON.stringify([catalogEpoch, S.dock, S.set.badges, [...selected]]);
+  if (signature === dockSignature) return;
+  dockSignature = signature;
+  dockEl.replaceChildren(...S.dock.map(it => itemEl(it, 'dock')));
 }
 function renderHome() {
   pos = S.set.infinite ? pos : clamp(pos, 0, Math.max(0, nViews() - 1));
@@ -1863,6 +1903,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp);
 function onUp(e) {
+  if (catalogPending) setTimeout(() => { if (!G1 && !drag && !multi && catalogPending) { catalogPending = false; nativeSync(); } }, 0);
   const had = pointers.delete(e.pointerId);
   if (drag) { if (e.pointerId === drag.pid || drag.pid == null) endDrag(e, e.type === 'pointercancel'); return; }
   if (multi) { if (pointers.size < 2) finishMulti(); return; }
@@ -1941,7 +1982,7 @@ function finishMulti() {
 /* ───────── widget resize ───────── */
 let rs = null;
 function gridMetrics(pi) {
-  const pe = pageEls[pi + zeroOff()]; if (!pe) return null;
+  const pe = pageEls[pi + zeroOff()]; if (!pe || !pe.firstChild) return null;
   const g = pe.firstChild, r = g.getBoundingClientRect(), k = r.width / (g.offsetWidth || r.width) || 1, cs = getComputedStyle(g);
   const pl = parseFloat(cs.paddingLeft) * k, pt = parseFloat(cs.paddingTop) * k, pr = parseFloat(cs.paddingRight) * k, pb = parseFloat(cs.paddingBottom) * k;
   const gx = parseFloat(cs.columnGap) * k || 0, gy = parseFloat(cs.rowGap) * k || 0;
@@ -1988,7 +2029,7 @@ function beginDrag(spec, e) {
   dev.classList.add('dragging');
   $('#dropZones').classList.toggle('widget', spec.it.t === 'widget');
   spec.srcEl.classList.add('ghosted');
-  buzz(14); suppressClick = true;
+  previewSignature = ''; buzz(14); suppressClick = true;
   dragMove(e);
 }
 function dragMove(e) {
@@ -2043,8 +2084,12 @@ function dragTarget(d) {
   const nf = nearestFree(pi, x, y, it.w, it.h, it.id);
   return nf ? { type: 'page', pi, ...nf } : { type: 'none' };
 }
+let previewSignature = '', previewGeneration = -1;
 function showPreview(tg) {
-  $$('.slot, .dock-slot, .f-ph').forEach(e => e.remove());
+  const signature = tg ? JSON.stringify([tg.type,tg.pi,tg.x,tg.y,tg.idx,tg.z,tg.over?.id]) : '';
+  if (tg && signature === previewSignature && previewGeneration === pageGeneration) return;
+  previewSignature = signature; previewGeneration = pageGeneration;
+  $('.slot, .dock-slot, .f-ph').forEach(e => e.remove());
   $$('.merge-t').forEach(e => e.classList.remove('merge-t'));
   $$('#editTop .thumb.over').forEach(e => e.classList.remove('over'));
   dockEl.classList.remove('over');
@@ -2289,7 +2334,7 @@ const rowNav = (title, sub, fn, ic) => h('div', { class: 'srow', role: 'button',
 const orbs = new Map(); let auraState = 'idle';
 const orbRO = new ResizeObserver(es => es.forEach(en => { const o = orbs.get(en.target); o && o.resize(); }));
 function mountOrbs() {
-  $$('canvas.orbc').forEach(cv => { if (orbs.has(cv)) return; const o = new Orb(cv, { particles: lowEnd ? 90 : 140, radiusK: .3, mini: true }); o.state = auraState; orbs.set(cv, o); orbRO.observe(cv); });
+  $$('canvas.orbc').forEach(cv => { if (orbs.has(cv)) return; const o = new Orb(cv, { particles: lowEnd ? 64 : 100, radiusK: .3, mini: true }); o.state = auraState; orbs.set(cv, o); orbRO.observe(cv); });
   for (const [cv] of orbs) if (!cv.isConnected) { orbs.delete(cv); orbRO.unobserve(cv); }
 }
 
@@ -2338,12 +2383,12 @@ function clockTick(el) {
   rot('ah', ((H % 12) + M / 60) * 30); rot('am', (M + Sx / 60) * 6); rot('as', Sx * 6);
   const ps = el.querySelector('[data-k="ps"]'); if (ps) ps.setAttribute('stroke-dashoffset', 289 * (1 - Sx / 60));
 }
-function tickClocks() { $$('.wdg[data-wt="clock"]').forEach(clockTick); }
+function tickClocks() { if (!nativeForeground || document.hidden) return; $('.wdg[data-wt="clock"]').forEach(el => { const p = el.closest('.pg'); if ((!p || p.style.visibility !== 'hidden') && !el.closest('[hidden]')) clockTick(el); }); }
 setInterval(() => { if (!document.hidden) tickClocks(); }, 1000);
 
 /* battery */
 let batt = { level: .82, charging: false, real: false };
-window.__nativeBattery = (l, c) => { batt = { level: l / 100, charging: !!c, real: true }; $$('.wdg[data-wt="battery"]').forEach(e => e._it && fillWidget(e, e._it)); };
+window.__nativeBattery = (l, c) => { if (batt.real && batt.level === l/100 && batt.charging === !!c) return; batt = { level: l / 100, charging: !!c, real: true }; $$('.wdg[data-wt="battery"]').forEach(e => e._it && fillWidget(e, e._it)); };
 if (NB) { try { const b0 = JSON.parse(NB.battery()); window.__nativeBattery(b0.level, b0.charging); } catch (e) {} }
 try { navigator.getBattery && navigator.getBattery().then(b => { const u = () => { batt = { level: b.level, charging: b.charging, real: true }; $$('.wdg[data-wt="battery"]').forEach(e => e._it && fillWidget(e, e._it)); }; u(); b.addEventListener('levelchange', u); b.addEventListener('chargingchange', u); }); } catch (e) {}
 
@@ -2558,7 +2603,8 @@ function renderDrawer() {
   if (az) keys.forEach(k => azBar.append(h('i', { text: k, data: { k } })));
   azBar.classList.toggle('on', az); mountOrbs();
 }
-drQ.addEventListener('input', renderDrawer);
+let drawerInputTimer = 0;
+drQ.addEventListener('input', () => { clearTimeout(drawerInputTimer); drawerInputTimer = setTimeout(() => { if (drawerOpen) renderDrawer(); }, 75); });
 $('#drMenu').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect(), s = S.set, set = (k, v) => { s[k] = v; save(); renderDrawer(); };
   menu(r, [{ hdr: 'Sort apps' }, { ic: s.drawerSort === 'az' ? 'check' : 'minus', t: 'Alphabetical', fn: () => set('drawerSort', 'az') }, { ic: s.drawerSort === 'recent' ? 'check' : 'minus', t: 'Recently used', fn: () => set('drawerSort', 'recent') }, { ic: s.drawerSort === 'new' ? 'check' : 'minus', t: 'Recently installed', fn: () => set('drawerSort', 'new') }, { sep: 1 }, { ic: s.drawerCats ? 'check' : 'minus', t: 'Group by category', fn: () => set('drawerCats', !s.drawerCats) }, { ic: s.drawerDir === 'h' ? 'check' : 'minus', t: 'Horizontal scrolling', fn: () => set('drawerDir', s.drawerDir === 'h' ? 'v' : 'h') }, { sep: 1 }, { ic: 'eyeoff', t: 'Hidden apps', fn: () => openHidden() }]);
@@ -2643,7 +2689,8 @@ function renderSearch() {
   if (seBody.querySelectorAll('.se-r,.it').length <= (S.set.aura.on ? 1 : 0)) seBody.prepend(h('p', { class: 'empty', text: `No results for "${q}"` }));
 }
 const sortedAppsQ = q => visibleApps().map(a => [a, fuzzy(q, a.n)]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]).map(x => x[0]);
-seQ.addEventListener('input', renderSearch);
+let searchInputTimer = 0;
+seQ.addEventListener('input', () => { clearTimeout(searchInputTimer); searchInputTimer = setTimeout(() => { if (searchOpen) renderSearch(); }, 75); });
 seQ.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = sortedAppsQ(seQ.value.trim())[0]; if (a) { rememberQ(); closeSearch(); launchApp(a.id); } } });
 $('#seBack').addEventListener('click', () => closeSearch());
 $('#seVoice').addEventListener('click', voiceSearch);
@@ -2819,7 +2866,7 @@ const SP = {
   'appearance/drawer': ['App drawer', () => [rowSeg('Scrolling', [['v', 'Vertical'], ['h', 'Horizontal']], S.set.drawerDir, v => set('drawerDir', v)), rowSlider('Columns', 3, 6, 1, dcols(), v => v, (v, f) => f && set('dcols', v)), rowSlider('Background opacity', 40, 100, 2, Math.round(S.set.drawerOp * 100), v => v + '%', (v, f) => { S.set.drawerOp = v / 100; applyLook(); f && save(); }),
     rowSeg('Sort', [['az', 'A–Z'], ['recent', 'Recent'], ['new', 'Installed']], S.set.drawerSort, v => set('drawerSort', v)), rowSwitch('Group by category', null, S.set.drawerCats, v => set('drawerCats', v))]],
   gestures: ['Gestures', () => [[['up', 'Swipe up'], ['down', 'Swipe down'], ['dbl', 'Double tap'], ['two_up', 'Two-finger swipe up'], ['two_down', 'Two-finger swipe down'], ['pinch_in', 'Pinch in'], ['pinch_out', 'Pinch out'], ['rot_cw', 'Two-finger rotate clockwise'], ['rot_ccw', 'Two-finger rotate counterclockwise']].map(([k, l]) => rowSelect(l, GEST_ACTIONS, S.set.gest[k], v => { S.set.gest[k] = v; save(); renderAll(); })), h('p', { class: 'note', text: 'Gestures only fire on empty home screen areas, so they never fight with widgets, scrolling lists or Android\'s system navigation.' })]],
-  others: ['Others', () => [rowSwitch('Lock desktop layout', 'Stops dragging, removing and renaming', S.set.lock, v => set('lock', v)), rowSwitch('Application auto-arrangement', 'Keeps icons packed in reading order', S.set.autoArr, v => { set('autoArr', v); if (v) { autoArrange(); save(); renderAll(); } }), rowSwitch('Add installed apps automatically', 'New apps land in the first free cell', S.set.autoAdd, v => set('autoAdd', v)),
+  others: ['Others', () => [rowSeg('Performance mode', [['speed','Speed'],['balanced','Balanced'],['quality','Quality']], perfMode(), v => { S.set.performance = v; save(); applyTheme(); applyLook(); big.resize(); orbs.forEach(o => o.resize()); startVisualLoop(); }), rowSwitch('Lock desktop layout', 'Stops dragging, removing and renaming', S.set.lock, v => set('lock', v)), rowSwitch('Application auto-arrangement', 'Keeps icons packed in reading order', S.set.autoArr, v => { set('autoArr', v); if (v) { autoArrange(); save(); renderAll(); } }), rowSwitch('Add installed apps automatically', 'New apps land in the first free cell', S.set.autoAdd, v => set('autoAdd', v)),
     rowSwitch('Create a page when dragging past the last one', null, S.set.autoPage, v => set('autoPage', v)), rowSwitch('Infinite page scrolling', null, S.set.infinite, v => { set('infinite', v); normPos && (pos = Math.round(pos)); layoutPages(); }), rowSwitch('Wallpaper scrolling', null, S.set.wScroll, v => { set('wScroll', v); layoutPages(); }), rowSwitch('Zero screen', 'A quick-access page left of home', S.set.zero, v => { const had = zeroOff(); set('zero', v); pos += (v ? 1 : -1) * (had !== zeroOff() ? 1 : 0); pos = clamp(pos, 0, nViews() - 1); layoutPages(); }),
     rowSwitch('Notification badges', 'Demo counts on Messages and Mail', S.set.badges, v => set('badges', v)), rowSwitch('Haptic feedback', navigator.vibrate ? null : 'Not supported by this browser', S.set.haptic, v => { set('haptic', v); buzz(20); }), rowSlider('Animation speed', .5, 2, .25, S.set.speed, v => v + '×', (v, f) => { S.set.speed = v; applyLook(); f && save(); })]],
   search: ['Search', () => [sec('Search in'), ...[['apps', 'Applications'], ['contacts', 'Contacts'], ['audio', 'Audio files'], ['settings', 'Launcher settings'], ['themes', 'Themes'], ['widgets', 'Widgets'], ['shortcuts', 'App shortcuts']].map(([k, l]) => rowSwitch(l, k === 'contacts' || k === 'audio' ? (S.perms[k] ? 'Permission granted' : 'Permission requested on first use') : null, S.set.search[k], v => { S.set.search[k] = v; save(); })),
@@ -2867,7 +2914,7 @@ function closeSettings() { settingsEl.classList.remove('open'); popLayer('settin
 /* ───────── AURA assistant (popover + launcher-aware brain) ───────── */
 const asheet = $('#asheet'), fab = $('#fab'), orbCv = $('#orb'), chat = $('#chat'), cap = $('#caption'), stateTxt = $('#stateTxt');
 const form = $('#form'), inp = $('#inp'), field = $('#field'), micBtn = $('#mic');
-const big = new Orb(orbCv, { particles: lowEnd ? 420 : 640, radiusK: .29 });
+const big = new Orb(orbCv, { particles: lowEnd ? 280 : 460, radiusK: .29 });
 new ResizeObserver(() => big.resize()).observe(orbCv);
 let aState = 'idle', runId = 0, aOpen = false, greeted = false, lastToggle = -1e9;
 
@@ -2968,7 +3015,7 @@ function openAura(prompt) {
   if (!S.set.aura.on) { toast('AURA is turned off in settings'); return; }
   if (folderOpen) closeFolder(true);
   if (aOpen) { if (prompt) send(prompt); return; }
-  aOpen = true; lastToggle = performance.now(); closeMenu(); dev.classList.add('aopen'); pushLayer('aura', () => closeAura()); buzz(12);
+  aOpen = true; lastToggle = performance.now(); stopVisualLoop(); startVisualLoop(); closeMenu(); dev.classList.add('aopen'); pushLayer('aura', () => closeAura()); buzz(12);
   if (!greeted) {
     greeted = true;
     setTimeout(async () => { const id = ++runId, hr = new Date().getHours(); setState('speaking', 'AURA is responding'); await typeInto(addMsg('ai'), `Good ${hr < 12 ? 'morning' : hr < 18 ? 'afternoon' : 'evening'}. I can open apps, change themes and rearrange Home. What would you like?`, id); if (id === runId) { setState('idle', IDLE_CAPTION); if (prompt) send(prompt); } }, 700);
@@ -2999,29 +3046,46 @@ function updateFab() {
 })();
 
 /* ───────── render loop (only draws what is on screen) ───────── */
-let lastT = performance.now();
+let lastT = performance.now(), visualRaf = 0, visualTimer = 0, nextMiniFrame = 0, renderedFrames = 0;
 const COVER = ['settings', 'app', 'drawer', 'search', 'hidden', 'lock'];
+function stopVisualLoop() { cancelAnimationFrame(visualRaf); clearTimeout(visualTimer); visualRaf = visualTimer = 0; }
+function startVisualLoop() { if (!visualRaf && !visualTimer && nativeForeground && !document.hidden) { lastT = performance.now(); visualRaf = requestAnimationFrame(loop); } }
 function loop(now) {
-  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now; const t = now / 1000;
-  if (aOpen || now - lastToggle < 900) { big.step(dt, t); big.draw(t); }
-  const covered = !aOpen && layerStack.some(l => COVER.includes(l.name));
-  for (const [cv, o] of orbs) { if (!cv.isConnected) continue; if (covered && !aOpen && cv.closest('#pager,#dock')) continue; const pg = cv.closest('.pg'); if (pg && pg.style.visibility === 'hidden') continue; o.step(dt, t); o.draw(t); }
-  requestAnimationFrame(loop);
+  visualRaf = visualTimer = 0;
+  if (!nativeForeground || document.hidden) return;
+  const mode = perfMode(), active = aOpen || now - lastToggle < 500;
+  const dt = Math.min(.12, Math.max(.001,(now - lastT) / 1000)); lastT = now; const t = now / 1000;
+  if (active && big.w && big.h) { big.step(dt, t); big.draw(t); renderedFrames++; }
+  const covered = layerStack.some(l => COVER.includes(l.name)) || aOpen;
+  const cadence = mode === 'quality' ? 33 : mode === 'speed' ? 1000 : 100;
+  if (now >= nextMiniFrame) {
+    nextMiniFrame = now + cadence;
+    for (const [cv, o] of orbs) {
+      if (!cv.isConnected || !o.w || !o.h) continue;
+      if (covered && cv.closest('#pager,#dock')) continue;
+      const pg = cv.closest('.pg'); if (pg && (pg.style.visibility === 'hidden' || +pg.style.opacity === 0)) continue;
+      if (!cv.getClientRects().length || !cv.checkVisibility?.({visibilityProperty:true,opacityProperty:true}) && typeof cv.checkVisibility === 'function') continue;
+      o.step(Math.min(.2,cadence/1000),t); o.draw(t); renderedFrames++;
+    }
+  }
+  const delay = active ? (mode === 'quality' ? 0 : mode === 'speed' ? 33 : 16) : (mode === 'quality' ? 16 : mode === 'speed' ? 500 : 70);
+  if (delay) visualTimer = setTimeout(() => { visualTimer = 0; if (nativeForeground && !document.hidden) visualRaf = requestAnimationFrame(loop); }, delay);
+  else visualRaf = requestAnimationFrame(loop);
 }
-
+document.addEventListener('visibilitychange', () => { if (document.hidden) { flushSave(); stopVisualLoop(); } else { tickClocks(); startVisualLoop(); } });
 /* ───────── viewport, status bar and boot ───────── */
 const vv = window.visualViewport;
 function fit() { const r = document.documentElement.style; r.setProperty('--app-h', (vv ? vv.height : innerHeight) + 'px'); r.setProperty('--app-top', (vv ? vv.offsetTop : 0) + 'px'); }
-if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); } addEventListener('resize', () => { fit(); layoutPages(); updateFab(); }); fit();
+if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); } addEventListener('resize', () => { fit(); layoutWidth = 0; layoutPages(); updateFab(); }); fit();
 const sbClock = () => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, ''); }; sbClock(); setInterval(sbClock, 15000);
 
 function boot() {
   if (NATIVE) dev.classList.add('native');
   load(); applyTheme(); applyLook(); renderHome(); goView(homeView(), false); updateFab();
-  new ResizeObserver(() => { layoutPages(); updateFab(); }).observe(pagesEl);
+  new ResizeObserver(() => { layoutWidth = 0; layoutPages(); updateFab(); }).observe(pagesEl);
   document.fonts && document.fonts.ready.then(() => tickClocks());
-  window.__launcher = { get S() { return S; }, undo, doAction, openAura, enterEdit, exitEdit, goHome, openSettings, openDrawer, openSearch, lockScreen };
-  requestAnimationFrame(loop);
+  window.__launcher = { get S() { return S; }, undo, doAction, openAura, enterEdit, exitEdit, goHome, openSettings, openDrawer, openSearch, lockScreen, metrics: () => ({ mounted: mountedPages.size, total: pageEls.length, frames: renderedFrames, running: !!(visualTimer || visualRaf), mode: perfMode() }), renderHome, goPage };
+  startVisualLoop();
 }
 boot();
 

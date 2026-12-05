@@ -1,7 +1,7 @@
 name: HYDRA Launcher Android APK
 on:
   push:
-    branches: [feature/aura-android-import]
+    branches: [feature/aura-android-import, feature/hydra-performance]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,11 @@ jobs:
             sdkmanager --sdk_root="$SDK" --install 'platforms;android-35' 'build-tools;35.0.0'
           fi
           test -f "$SDK/platforms/android-35/android.jar"
+      - name: Renderer performance regression
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install chromium
+          node tests/performance.cjs
       - uses: gradle/actions/setup-gradle@v4
       - name: Restore and verify permanent signing key
         env:
@@ -66,6 +71,6 @@ jobs:
         run: rm -f "$RUNNER_TEMP/hydra-launcher.p12"
       - uses: actions/upload-artifact@v4
         with:
-          name: hydra-launcher-android-debug
+          name: hydra-launcher-performance-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

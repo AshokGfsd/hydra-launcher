@@ -71,3 +71,7 @@ app/src/main/
 ## HYDRA import branch
 
 Display name changed to HYDRA Launcher. Application ID remains com.aura.launcher; this is a separate app from com.hydra.launcher. Existing repository HYDRA signing secrets are reused in CI. No key material is included. Push to feature/aura-android-import to trigger the build. The Android compilation has not been verified locally.
+
+## 2.1 performance branch
+
+The existing launcher UI and layout storage remain in place. Native Kotlin now provides metadata separately from versioned, on-demand app icon responses. Compressed icon memory is bounded to 4 MiB. A single catalog executor refreshes apps; unchanged catalog and battery updates are skipped. Only nearby pages mount their contents; dock is retained when unchanged; search input and drag previews avoid redundant DOM work. Settings > Others > Performance mode offers Speed, Balanced (default), and Quality. Background activity suspends WebView timers and the orb render loop; foreground restores them. Speed disables live blur and reduces orb updates; Balanced reduces blur and idle particle refresh; Quality retains more visual effects. App color fallback tiles use deterministic colors rather than extracting every icon at startup. Native app icon loading, frame timing and power draw still require physical device measurement. This is not a full native Kotlin UI rewrite. The original Android import branch and permanent signing configuration are unchanged.
