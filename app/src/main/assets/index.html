@@ -1590,7 +1590,7 @@ function fxFor(p, fx, W) {
 }
 function pageDistance(i, n) {
   let p = i - pos;
-  if (S.set.infinite && n > 2) p = ((p + n / 2) % n + n) % n - n / 2;
+  if (S.set.infinite && n > 1) p = ((p + n / 2) % n + n) % n - n / 2;
   return p;
 }
 function renderPageContent(i) {
@@ -2089,7 +2089,7 @@ function showPreview(tg) {
   const signature = tg ? JSON.stringify([tg.type,tg.pi,tg.x,tg.y,tg.idx,tg.z,tg.over?.id]) : '';
   if (tg && signature === previewSignature && previewGeneration === pageGeneration) return;
   previewSignature = signature; previewGeneration = pageGeneration;
-  $('.slot, .dock-slot, .f-ph').forEach(e => e.remove());
+  $$('.slot, .dock-slot, .f-ph').forEach(e => e.remove());
   $$('.merge-t').forEach(e => e.classList.remove('merge-t'));
   $$('#editTop .thumb.over').forEach(e => e.classList.remove('over'));
   dockEl.classList.remove('over');
@@ -2383,7 +2383,7 @@ function clockTick(el) {
   rot('ah', ((H % 12) + M / 60) * 30); rot('am', (M + Sx / 60) * 6); rot('as', Sx * 6);
   const ps = el.querySelector('[data-k="ps"]'); if (ps) ps.setAttribute('stroke-dashoffset', 289 * (1 - Sx / 60));
 }
-function tickClocks() { if (!nativeForeground || document.hidden) return; $('.wdg[data-wt="clock"]').forEach(el => { const p = el.closest('.pg'); if ((!p || p.style.visibility !== 'hidden') && !el.closest('[hidden]')) clockTick(el); }); }
+function tickClocks() { if (!nativeForeground || document.hidden) return; $$('.wdg[data-wt="clock"]').forEach(el => { const p = el.closest('.pg'); if ((!p || p.style.visibility !== 'hidden') && !el.closest('[hidden]')) clockTick(el); }); }
 setInterval(() => { if (!document.hidden) tickClocks(); }, 1000);
 
 /* battery */
@@ -3064,7 +3064,7 @@ function loop(now) {
       if (!cv.isConnected || !o.w || !o.h) continue;
       if (covered && cv.closest('#pager,#dock')) continue;
       const pg = cv.closest('.pg'); if (pg && (pg.style.visibility === 'hidden' || +pg.style.opacity === 0)) continue;
-      if (!cv.getClientRects().length || !cv.checkVisibility?.({visibilityProperty:true,opacityProperty:true}) && typeof cv.checkVisibility === 'function') continue;
+      if (!cv.getClientRects().length || (typeof cv.checkVisibility === 'function' && !cv.checkVisibility({visibilityProperty:true,opacityProperty:true}))) continue;
       o.step(Math.min(.2,cadence/1000),t); o.draw(t); renderedFrames++;
     }
   }

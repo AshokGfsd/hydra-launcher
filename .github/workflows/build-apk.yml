@@ -30,7 +30,7 @@ jobs:
       - name: Renderer performance regression
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
-          npx playwright install chromium
+          npx playwright install chromium --only-shell
           node tests/performance.cjs
       - uses: gradle/actions/setup-gradle@v4
       - name: Restore and verify permanent signing key

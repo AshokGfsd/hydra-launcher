@@ -8,15 +8,16 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const server=http.createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html; charset=utf-8'});res.end(html)});
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true});try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
- const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const errors=[];let rejectBoot;const bootError=new Promise((_,reject)=>{rejectBoot=reject});bootError.catch(()=>{});let booted=false;page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR:',e.stack||e.message);if(!booted)rejectBoot(e)});
  let icons=0;await page.route('https://hydra-icons.invalid/**',r=>{icons++;return r.fulfill({status:200,contentType:'image/png',body:png})});
  await page.addInitScript(()=>{
    const apps=Array.from({length:220},(_,i)=>({id:'com.test.app'+i,n:'App '+String(i).padStart(3,'0'),cat:'Other',c1:'#4188aa',c2:'#193247',icon:'https://hydra-icons.invalid/icon/com.test.app'+i+'?v=1'}));
    window.mockCatalog=JSON.stringify({apps,roles:{dial:apps[0].id,sms:apps[1].id,browser:apps[2].id,camera:apps[3].id}});window.launches=[];
    window.AuraNative={getApps:()=>window.mockCatalog,battery:()=>JSON.stringify({level:60,charging:false}),launch:id=>launches.push(id),info:()=>{},uninstall:()=>{},vibrate:()=>{},hasSpeech:()=>false,saveFile:()=>''};
  });
- await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.__launcher?.metrics);
+ await page.goto('http://127.0.0.1:'+server.address().port);await Promise.race([page.waitForFunction(()=>typeof window.__launcher?.metrics==='function',{},{timeout:10000}),bootError]);booted=true;assert.deepEqual(errors,[]);
  assert.equal(await page.evaluate(()=>__launcher.S.installed.length),222);
+ assert(await page.locator('.pg .wdg[data-wt="clock"]').count(),'Clock rendered at startup');
  assert(icons<100,'Startup must not fetch every app icon');
  await page.evaluate(()=>{const L=__launcher;for(let i=0;i<45;i++)L.S.pages.push({id:'p'+i,items:[{id:'item'+i,t:'app',a:'com.test.app'+i,x:0,y:0,w:1,h:1}]});L.renderHome()});
  assert.equal(await page.evaluate(()=>__launcher.metrics().total),47);
