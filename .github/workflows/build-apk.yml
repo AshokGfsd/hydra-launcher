@@ -1,0 +1,100 @@
+name: HYDRA Launcher Native Android APK
+on:
+  push:
+    branches: [feature/aura-android-import]
+    paths:
+      - HYDRA-Launcher-Android.zip
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HYDRA_EXPECTED_CERT: fc481abd57eab9f8caf9aeca6ead9d1475456bfde5ea4c53c2462f24a26ed7f7
+      EXPECTED_ZIP_SHA256: bcd640b0e3c6c3d58a7d33a8895ba1e7f852e15ac7d9c92e24822b5ace191960
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract exact native project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f HYDRA-Launcher-Android.zip || { echo "::error::Upload HYDRA-Launcher-Android.zip to this branch first."; exit 1; }
+          printf '%s  %s\n' "$EXPECTED_ZIP_SHA256" HYDRA-Launcher-Android.zip | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import stat
+          root = Path("native-build").resolve()
+          with ZipFile("HYDRA-Launcher-Android.zip") as z:
+              for m in z.infolist():
+                  dest = (root / m.filename).resolve()
+                  if not dest.is_relative_to(root) or stat.S_ISLNK(m.external_attr >> 16):
+                      raise ValueError("Unsafe archive member")
+              z.extractall(root)
+          p = root / "HYDRA-Launcher-Android"
+          assert (p / "app/build.gradle.kts").is_file()
+          assert (p / "app/src/main/assets/index.html").is_file()
+          assert (p / "settings.gradle.kts").is_file()
+          print("Verified and extracted exact uploaded native Android project.")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          if [[ ! -f "$SDK/platforms/android-35/android.jar" || ! -x "$SDK/build-tools/35.0.0/aapt" ]]; then
+            sdkmanager --sdk_root="$SDK" --install 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Restore and verify permanent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.HYDRA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.HYDRA_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64"
+          test -n "$KEYSTORE_PASSWORD"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/hydra-launcher.p12"
+          actual="$(keytool -exportcert -alias hydra-launcher -storetype PKCS12 -keystore "$RUNNER_TEMP/hydra-launcher.p12" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          test "$actual" = "$HYDRA_EXPECTED_CERT"
+      - name: Build and lint exact native APK
+        working-directory: native-build/HYDRA-Launcher-Android
+        env:
+          HYDRA_SIGNING_FILE: ${{ runner.temp }}/hydra-launcher.p12
+          HYDRA_SIGNING_PASSWORD: ${{ secrets.HYDRA_KEYSTORE_PASSWORD }}
+        run: gradle :app:assembleDebug :app:lintDebug --no-daemon --stacktrace
+      - name: Verify APK identity and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=native-build/HYDRA-Launcher-Android/app/build/outputs/apk/debug/app-debug.apk
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $HYDRA_EXPECTED_CERT" "$RUNNER_TEMP/apk-signature.txt"
+          "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.aura.launcher'"
+          "$TOOLS/aapt" dump badging "$APK" | grep -Fx "application-label:'HYDRA Launcher'"
+          MANIFEST="$("$TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml)"
+          if grep -E 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|android.permission.(READ_SMS|RECEIVE_SMS)' <<< "$MANIFEST"; then
+            echo "::error::Unexpected sensitive capability"
+            exit 1
+          fi
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/hydra-launcher.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-launcher-android-debug
+          path: native-build/HYDRA-Launcher-Android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
