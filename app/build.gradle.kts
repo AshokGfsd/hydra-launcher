@@ -1,13 +1,17 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
 val hydraSigningFile = System.getenv("HYDRA_SIGNING_FILE")
 val hydraSigningPassword = System.getenv("HYDRA_SIGNING_PASSWORD")
-val hydraCi = System.getenv("GITHUB_ACTIONS") == "true"
-require(!hydraCi || (!hydraSigningFile.isNullOrBlank() && !hydraSigningPassword.isNullOrBlank())) {
-    "CI requires the permanent HYDRA signing key; refusing to generate a temporary debug signature."
+require(System.getenv("GITHUB_ACTIONS") != "true" || (!hydraSigningFile.isNullOrBlank() && !hydraSigningPassword.isNullOrBlank())) {
+    "CI requires the permanent HYDRA signing key."
 }
-require((hydraSigningFile.isNullOrBlank()) == (hydraSigningPassword.isNullOrBlank())) {
-    "Both HYDRA signing environment variables must be configured together."
+require(hydraSigningFile.isNullOrBlank() == hydraSigningPassword.isNullOrBlank()) {
+    "Configure both signing environment variables."
 }
+
 android {
     signingConfigs {
         if (!hydraSigningFile.isNullOrBlank() && !hydraSigningPassword.isNullOrBlank()) {
@@ -20,9 +24,34 @@ android {
             }
         }
     }
-    namespace = "com.hydra.launcher"
+    namespace = "com.aura.launcher"
     compileSdk = 35
-    defaultConfig { applicationId = "com.hydra.launcher"; minSdk = 26; targetSdk = 35; versionCode = 8; versionName = "0.5.1" }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
+
+    defaultConfig {
+        applicationId = "com.aura.launcher"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "2.0"
+    }
+
+    buildTypes {
+        release {
+            // Signed with the debug key so `assembleRelease` gives an APK you can install straight away.
+            // Create your own keystore before publishing anywhere.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
+
+// No third-party dependencies: the app uses only the Android framework (WebView + PackageManager).

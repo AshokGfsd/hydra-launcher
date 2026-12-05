@@ -1,68 +1,73 @@
-# HYDRA Launcher — 0.5.1
+# HYDRA Launcher: Android project (Kotlin)
 
-A premium, local-first Android launcher with the original Neural, Azure and Crimson gradients and the existing three-core HYDRA assistant.
+A real Android **Home-screen launcher**. The UI is the HYDRA Launcher web interface (bundled in the app, fully offline),
+and a small Kotlin layer gives it what a web page can't have: your **actually installed apps**, real launching,
+uninstall, app info, battery, voice and backup saving.
 
-## Install and build
+- Language: Kotlin, no third-party libraries (Android framework only)
+- Min Android 8.0 (API 26) · Target/compile SDK 35
+- Package: `com.aura.launcher`
 
-Open the latest successful Android debug APK workflow in GitHub Actions, download the APK artifact, extract it, and install with Android's normal sideload authorization. Select HYDRA as the default Home app in Launcher Settings. Developer Options, ADB and root are not required. To switch back, use Android Settings > Apps > Default apps > Home app.
+## Build the APK
 
-Local build: JDK 17, Android SDK 35, Gradle 8.9; run `gradle :app:assembleDebug :app:lintDebug`.
+### Option A: Android Studio (easiest)
+1. Install Android Studio (Ladybug or newer).
+2. **File → Open** and choose this folder. Let Gradle sync finish.
+3. **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+4. The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Workspace 0.2
+### Option B: command line
+Needs JDK 17 and the Android SDK (platform 35). Set `ANDROID_HOME`, then:
 
-- Finger-following app-page slide with adjacent-page preview, snap and edge resistance.
-- Long-press drag reorder, cross-page reorder in Edit mode, and two configurable dock shortcuts.
-- Gesture cancellation on release, cancellation, focus/visibility changes, Android pause and Home navigation; app-list refreshes cannot replace an active drag source.
-- Theme-matched segmented controls and switches, no native select popup; configurable grid, icon size, labels, cards, favorites, dock, swipe motion and haptics.
-- Recent activity grouped by date with app icons, most recent launch time, repeated-launch count, search, empty state and confirmed clear history.
-- Local preferences survive WebView reloads; existing workspace keys are preserved.
-- Actual installed launchable apps for the current Android user via LauncherApps. Recent activity records launches requested through HYDRA (last 20 records), not system-wide usage.
-- Ask HYDRA reuses the local three-theme popover, native speech recognition activity, native TTS and supported local commands. The separate HYDRA AI backend is not connected yet.
-
-## Quality gate
-
-GitHub Actions runs the mobile Chromium regression suite before Android APK compilation and lint. The browser test uses a mock Android bridge and checks swipe, drag/reorder, refresh during drag, shortcut assignment, gesture cancellation, custom settings, persistence, recent activity and responsive bounds.
-
-To run the browser test locally:
-```sh
-npm install --no-save --package-lock=false playwright@1.51.1
-npx playwright install chromium
-node tests/workspace.cjs
+```
+chmod +x gradlew          # only needed on macOS/Linux, once
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease      # app/build/outputs/apk/release/app-release.apk (debug-signed, installable)
 ```
 
-See the current Actions run for verified results. Browser tests do not substitute for physical Android device testing, real microphone/TTS testing or device-specific WebView and gesture validation. No remote backend integration or work-profile support is claimed.
+### Option C: no tools installed
+Push this folder to a GitHub repository. The workflow in `.github/workflows/build-apk.yml` builds the APK;
+download it from **Actions → Build APK → Artifacts**.
 
-## Permanent APK update signing (0.3.1 onward)
+## Install and use
+1. Copy the APK to the phone and open it (allow "install unknown apps" for your file manager or browser).
+2. Press **Home**. Android asks which Home app to use: choose **HYDRA Launcher** → **Always**.
+3. To go back to your old launcher: **Settings → Apps → Default apps → Home app**.
 
-The previous CI used a fresh default Android debug certificate on ephemeral runners. This could prevent in-place upgrades. All distributed debug APKs now require the same dedicated PKCS12 signing key (alias `hydra-launcher`) stored only in GitHub Actions repository secrets:
+## What is real on Android, and what is not
 
-- `HYDRA_KEYSTORE_BASE64`: base64-encoded private PKCS12 keystore.
-- `HYDRA_KEYSTORE_PASSWORD`: its password.
+| Real (native) | Not included |
+|---|---|
+| Every installed app, with its real icon, in the drawer, search and Home | Android's own app widgets (the widgets here are the launcher's built-in ones) |
+| Tap to launch · App info · Uninstall (Android shows its own confirmation) | Notification badges (needs a notification-listener permission) |
+| Drawer, folders, dock, pages, edit mode, themes, clock styles, gestures, AURA, undo, backup | Contacts and audio search (turned off in this build, not faked) |
+| Live refresh when apps are installed, updated or removed | System or live wallpapers (you can pick an image from the device) |
+| Battery widget, haptics, voice search/AURA via the phone's speech recogniser | Biometric unlock (the lock screen and hidden-apps PIN are launcher-level only) |
+| Backup export saved to Downloads, import through the file picker | Icon packs, themed (monochrome) icons |
+| Back and Home buttons, keyboard-aware layout, safe areas | Real weather (the widget shows demo data) |
 
-Configure these once under Settings > Secrets and variables > Actions > New repository secret. Keep an encrypted offline backup. Never commit or print either secret. Do not rotate the key casually. CI fails closed if the secrets are missing, the certificate differs from the pinned fingerprint, or the APK signature or package identity cannot be verified. Local debug builds without the signing environment variables are for development only and cannot be installed over the permanently signed APK.
+"Remove from Home" only removes the shortcut. "Uninstall" asks Android to remove the app.
 
-Package: `com.hydra.launcher`. Certificate SHA-256: `fc481abd57eab9f8caf9aeca6ead9d1475456bfde5ea4c53c2462f24a26ed7f7`.
+## Project map
+```
+app/src/main/
+  AndroidManifest.xml           HOME + LAUNCHER intent filters, package-visibility <queries>
+  java/com/aura/launcher/
+    MainActivity.kt             WebView host, insets, Back/Home, file picker, speech, package-change refresh
+    NativeBridge.kt             the small JavaScript ⇄ Kotlin API (window.AuraNative)
+    AppRepository.kt            reads installed apps and renders their icons for the UI
+  assets/index.html             the whole launcher UI (HTML/CSS/JS, fonts embedded)
+  res/                          theme and adaptive launcher icon
+```
 
-An older APK signed with an unrelated key cannot be updated in place using this new key; Android enforces certificate continuity. If its original signing key was not preserved, switch to the system launcher and uninstall the old build once before installing 0.3.1. Uninstallation may erase HYDRA preferences and history. Subsequent versions must retain the same signing key, package name and nondecreasing version code. Increment versionCode for releases.
+## Notes
+- The UI runs the same code as the standalone `aura-launcher.html`; the native hooks only switch on when the Kotlin
+  bridge is present.
+- The release build is signed with the debug key so it installs right away. Make your own keystore before publishing.
+- The WebView only loads the bundled page; external links open in the browser.
+- This project was written without an Android SDK available, so it has not been compiled yet. If Gradle reports an
+  error on first build, it will be small and local; send me the message and I'll fix it.
 
-The current artifact remains a development/debug APK; this is not a Play Store production release.
+## HYDRA import branch
 
-## Desktop 0.4 release
-
-Long press the clock, blank desktop area or an app to enter editing. The bottom toolbar opens wallpaper, clock/native widgets, themes and settings. Multi-select to group apps into folders or move groups. The original three gradients and assistant selection are retained. Settings are categorized and include clock styles, colors, adaptive grid, icon shape/scale, page effects, gestures, search scopes, hidden apps, layout locking, and local JSON export/import.
-
-Contacts and audio search require separate user permission. Gallery wallpaper is copied into app-private storage. Notification-count badges and the notification listener have been removed from the app to minimize sensitive access. Widgets are hosted on a dedicated native dashboard, not embedded or resizable inside the WebView desktop grid. Zero screen is an optional favorites/recent panel accessed by swiping right from the first page.
-
-Current limitations: native widget placement on the main grid, arbitrary empty-cell desktop layout, full external AI backend integration, and device-specific animation/permissions testing are not completed. Backup JSON contains launcher preferences, not media, widget-host IDs, or private content. The existing signing key, package ID and versionCode 6 are used; permanently signed 0.3.1 installations can upgrade normally if Android accepts the verified signer.
-
-## 0.4.1 permission minimization
-
-The notification listener implementation, manifest service, JavaScript bridge and badge controls have been removed entirely. Internet-distributed builds do not need access to other apps' notifications. The packaged manifest is checked in CI for notification listener, accessibility and SMS capabilities. Keep Play Protect enabled; if the revised APK is still flagged, use Google's developer appeal process. The package and original signing certificate are unchanged. Contact/audio search remains opt-in and uses ordinary Android runtime permissions.
-
-## 0.5 desktop grid
-
-Pages now retain independent cell assignments and empty space. Edit mode page dots include add/remove empty-page controls; apps can be dragged into blank cells and moved between pages. Widget picker uses the existing native widget host registry and displays actual Android host views on the selected desktop page when normal mode is active. Widgets use provider minimum size, auto-place in available contiguous space, and can be moved or removed through edit mode. Native widget touch and placement require physical device verification. Signing key and package ID are unchanged; no notification listener capability is reintroduced.
-
-## Widget polish 0.5.1
-
-The picker uses searchable provider preview cards and a saved-instance tab. Widgets have native live previews in desktop edit mode and pointer-driven cell movement and resizing, with collision checks and cancellation. Provider metadata controls supported resize axes and minimum/maximum dimensions, with legacy widget metadata refreshed on resume. Android host views are reused and widget size options are updated only when committed size changes. Widget content is not captured, exported or transmitted. Native views are hidden during drag/page animations, while an outline indicates proposed geometry. Physical Android widget behavior still needs device validation.
+Display name changed to HYDRA Launcher. Application ID remains com.aura.launcher; this is a separate app from com.hydra.launcher. Existing repository HYDRA signing secrets are reused in CI. No key material is included. Push to feature/aura-android-import to trigger the build. The Android compilation has not been verified locally.

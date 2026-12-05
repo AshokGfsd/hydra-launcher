@@ -1,13 +1,16 @@
-.gradle/
-**/build/
-local.properties
-.idea/
 *.iml
-*.jks
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
 
-# Never commit signing credentials or private keys
+# Never commit signing secrets
 *.p12
 *.keystore
-*.pkcs12
-HYDRA_KEYSTORE_BASE64.txt
-HYDRA_KEYSTORE_PASSWORD.txt
+*.jks
+HYDRA_KEYSTORE*.txt
